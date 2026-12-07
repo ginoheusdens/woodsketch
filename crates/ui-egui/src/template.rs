@@ -169,7 +169,7 @@ fn sizes(ui: &mut egui::Ui, key: &str, template: &mut Template, thicknesses: &[f
                     ui.checkbox(&mut c.adjustable, t!("template-adjustable"));
                     ui.end_row();
                 }
-                pick(ui, "Joints", &t!("template-joints"), &mut c.joints, &CaseJoints::ALL, |j| j.name());
+                pick(ui, key, "Joints", &t!("template-joints"), &mut c.joints, &CaseJoints::ALL, |j| j.name());
                 if c.joints == CaseJoints::LooseTenons {
                     tenon_size(ui, key, &mut c.tenon);
                 }
@@ -189,7 +189,7 @@ fn sizes(ui: &mut egui::Ui, key: &str, template: &mut Template, thicknesses: &[f
                 ui.checkbox(&mut c.back, t!("template-back-ply"));
                 ui.end_row();
                 if c.back {
-                    pick(ui, "Back joint", &t!("template-back-joint"), &mut c.back_joint, &BackJoint::ALL, |j| j.name());
+                    pick(ui, key, "Back joint", &t!("template-back-joint"), &mut c.back_joint, &BackJoint::ALL, |j| j.name());
                     length(ui, "Back thickness", &t!("template-back-thickness"), &mut c.back_thickness);
                     if matches!(c.back_joint, BackJoint::Groove | BackJoint::Between) {
                         length(ui, "Back inset", &t!("template-back-inset"), &mut c.back_inset);
@@ -206,32 +206,32 @@ fn sizes(ui: &mut egui::Ui, key: &str, template: &mut Template, thicknesses: &[f
                     };
                     // The salt is the opening's number, so each keeps its own dropdown however
                     // the openings happen to be named.
-                    pick(ui, &format!("opening {k}"), &label, &mut c.fills[k], &Fill::ALL, |f| f.name());
+                    pick(ui, key, &format!("opening {k}"), &label, &mut c.fills[k], &Fill::ALL, |f| f.name());
                 }
                 let used = &c.fills[..=n.min(c.fills.len() - 1)];
                 let (drawers, doors) = (used.contains(&Fill::Drawer), used.contains(&Fill::Doors));
                 if drawers || doors {
-                    pick(ui, "Fronts", &t!("template-fronts"), &mut c.fronts, &Fronts::ALL, |f| f.name());
-                    pick(ui, "Pulls", &t!("template-pulls"), &mut c.pulls, &Pulls::ALL, |p| p.name());
+                    pick(ui, key, "Fronts", &t!("template-fronts"), &mut c.fronts, &Fronts::ALL, |f| f.name());
+                    pick(ui, key, "Pulls", &t!("template-pulls"), &mut c.pulls, &Pulls::ALL, |p| p.name());
                 }
                 if doors {
-                    pick(ui, "Doors", &t!("template-doors"), &mut c.doors, &DoorStyle::ALL, |d| d.name());
-                    pick(ui, "Single doors hinge", &t!("template-hinge"), &mut c.hinge, &HingeSide::ALL, |h| h.name());
+                    pick(ui, key, "Doors", &t!("template-doors"), &mut c.doors, &DoorStyle::ALL, |d| d.name());
+                    pick(ui, key, "Single doors hinge", &t!("template-hinge"), &mut c.hinge, &HingeSide::ALL, |h| h.name());
                 }
                 if drawers {
-                    pick(ui, "Drawer corners", &t!("template-drawer-corners"), &mut c.drawer_joints, &DrawerJoints::ALL, |j| j.name());
+                    pick(ui, key, "Drawer corners", &t!("template-drawer-corners"), &mut c.drawer_joints, &DrawerJoints::ALL, |j| j.name());
                 }
             }
             Template::Door(d) => {
                 length(ui, "Width", &t!("template-width"), &mut d.width);
                 length(ui, "Height", &t!("template-height"), &mut d.height);
-                pick(ui, "Style", &t!("template-style"), &mut d.style, &DoorStyle::ALL, |s| s.name());
+                pick(ui, key, "Style", &t!("template-style"), &mut d.style, &DoorStyle::ALL, |s| s.name());
                 length(ui, "Stock", &t!("template-stock"), &mut d.stock);
                 if d.style == DoorStyle::FrameAndPanel {
                     length(ui, "Stiles", &t!("template-stiles"), &mut d.stile);
                     length(ui, "Rails", &t!("template-rails"), &mut d.rail);
                     length(ui, "Panel", &t!("template-panel"), &mut d.panel);
-                    pick(ui, "Joints", &t!("template-joints"), &mut d.joints, &FrameJoints::ALL, |j| j.name());
+                    pick(ui, key, "Joints", &t!("template-joints"), &mut d.joints, &FrameJoints::ALL, |j| j.name());
                 }
             }
             Template::Drawer(d) => {
@@ -239,7 +239,7 @@ fn sizes(ui: &mut egui::Ui, key: &str, template: &mut Template, thicknesses: &[f
                 length(ui, "Height", &t!("template-height"), &mut d.height);
                 length(ui, "Depth", &t!("template-depth"), &mut d.depth);
                 length(ui, "Stock", &t!("template-stock"), &mut d.stock);
-                pick(ui, "Corners", &t!("template-corners"), &mut d.joints, &DrawerJoints::ALL, |j| j.name());
+                pick(ui, key, "Corners", &t!("template-corners"), &mut d.joints, &DrawerJoints::ALL, |j| j.name());
             }
             Template::FaceFrame(f) => {
                 length(ui, "Width", &t!("template-width"), &mut f.width);
@@ -250,7 +250,7 @@ fn sizes(ui: &mut egui::Ui, key: &str, template: &mut Template, thicknesses: &[f
                 ui.label(t!("template-middle-rails"));
                 ui.add(egui::DragValue::new(&mut f.middle_rails).range(0..=10));
                 ui.end_row();
-                pick(ui, "Joints", &t!("template-joints"), &mut f.joints, &FrameJoints::ALL, |j| j.name());
+                pick(ui, key, "Joints", &t!("template-joints"), &mut f.joints, &FrameJoints::ALL, |j| j.name());
             }
             Template::Table(t) => {
                 length(ui, "Width", &t!("template-width"), &mut t.width);
@@ -259,7 +259,7 @@ fn sizes(ui: &mut egui::Ui, key: &str, template: &mut Template, thicknesses: &[f
                 length(ui, "Legs", &t!("template-legs"), &mut t.leg);
                 length(ui, "Aprons", &t!("template-aprons"), &mut t.apron);
                 length(ui, "Top", &t!("template-top"), &mut t.top);
-                pick(ui, "Joints", &t!("template-joints"), &mut t.joints, &FrameJoints::ALL, |j| j.name());
+                pick(ui, key, "Joints", &t!("template-joints"), &mut t.joints, &FrameJoints::ALL, |j| j.name());
             }
         }
     });
@@ -348,9 +348,12 @@ fn tenon_size(ui: &mut egui::Ui, key: &str, tenon: &mut Option<usize>) {
     ui.end_row();
 }
 
-fn pick<T: Copy + PartialEq>(ui: &mut egui::Ui, salt: &str, label: &str, value: &mut T, all: &[T], name: impl Fn(T) -> &'static str) {
+/// A drop-down of `all`, keyed by the panel (`key`) as well as by what it picks, since the
+/// Templates panel and a made template's own Sizes panel can stand open together and two
+/// drop-downs with one id are one drop-down to egui.
+fn pick<T: Copy + PartialEq>(ui: &mut egui::Ui, key: &str, salt: &str, label: &str, value: &mut T, all: &[T], name: impl Fn(T) -> &'static str) {
     ui.label(label);
-    egui::ComboBox::from_id_salt(("template_pick", salt)).selected_text(name(*value)).show_ui(ui, |ui| {
+    egui::ComboBox::from_id_salt(("template_pick", key, salt)).selected_text(name(*value)).show_ui(ui, |ui| {
         for &option in all {
             ui.selectable_value(value, option, name(option));
         }
