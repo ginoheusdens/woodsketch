@@ -4,7 +4,7 @@
 use eframe::egui;
 use woodsketch_doc::library::LIBRARY;
 use woodsketch_doc::template::{CaseJoints, DoorStyle, DrawerJoints, Fill, FrameJoints, Fronts, HingeSide, Made, Pulls, Template};
-use woodsketch_doc::units::{format_length, parse_length};
+use woodsketch_doc::units::{format_length, parse_shown};
 use woodsketch_i18n::t;
 
 use woodsketch_doc::{Document, InstanceId, MaterialKind};
@@ -279,7 +279,7 @@ fn length_field(ui: &mut egui::Ui, key: (&str, &str), label: &str, value: &mut f
         *value = size;
         text = format_length(size);
     }
-    let parsed = parse_length(&text).ok().filter(|v| *v > 0.0);
+    let parsed = parse_shown(&text, *value).ok().filter(|v| *v > 0.0);
     if let Some(v) = parsed {
         *value = v;
     }

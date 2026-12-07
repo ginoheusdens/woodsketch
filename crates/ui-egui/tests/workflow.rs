@@ -2639,6 +2639,24 @@ fn the_sizes_panel_changes_a_components_own_numbers() {
     assert_ne!(now, group, "built again, so it is a new placement");
 }
 
+/// In millimeters 3/4" shows as `~ 19.1 mm`, which `parse_length` can't read: left as shown,
+/// the field must still count as 3/4", or the Add button stays greyed out with nothing said.
+#[test]
+fn a_template_can_be_added_in_millimeters() {
+    use egui_kittest::kittest::{NodeT, Queryable};
+    woodsketch_doc::units::set_units(woodsketch_doc::units::Units::Millimeters);
+    let mut harness = app();
+    harness.state_mut().document_mut().set_units(woodsketch_doc::units::Units::Millimeters);
+    harness.run();
+    harness.get_by_label("Templates").click();
+    harness.run();
+    assert!(harness.query(egui_kittest::kittest::by().role(egui::accesskit::Role::TextInput).value("~ 19.1 mm")).is_some(), "3/4\" shown rounded");
+    let add = harness.get_by_label("Add the cabinet");
+    let disabled = add.accesskit_node().is_disabled();
+    woodsketch_doc::units::set_units(woodsketch_doc::units::Units::Inches);
+    assert!(!disabled, "the cabinet can be added");
+}
+
 /// The Stock field of a template offers the wood's own thicknesses, as the Board panel does.
 #[test]
 fn a_templates_stock_is_picked_from_the_woods_thicknesses() {
