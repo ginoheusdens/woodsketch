@@ -2803,6 +2803,55 @@ fn enter_goes_on_past_the_stock_drop_down() {
     assert_eq!(row, 3 + 2, "Enter from Stock went on to Shelves, and 3 took");
 }
 
+/// Three drawers stacked with no shelves between them, the bottom two their own heights.
+#[test]
+fn a_chest_of_drawers_has_no_shelves_between_them() {
+    use egui_kittest::kittest::Queryable;
+    let mut harness = app();
+    harness.get_by_label("Templates").click();
+    harness.run();
+    // Two divisions: the default cabinet has them already, as shelves.
+    for opening in ["Top opening", "Opening 2", "Bottom opening"] {
+        let y = harness.get_by_label(opening).rect().center().y;
+        harness.get_all_by_role(egui::accesskit::Role::ComboBox).find(|n| (n.rect().center().y - y).abs() < 4.0).unwrap().click();
+        harness.run();
+        // The list's own "Drawer", just under the drop-down, not the Drawer template's tab.
+        let item =
+            harness.get_all_by_label("Drawer").filter(|n| n.rect().center().y > y).min_by(|a, b| a.rect().center().y.total_cmp(&b.rect().center().y)).unwrap();
+        item.click();
+        harness.run();
+    }
+    // Untick both divisions' shelves.
+    let boxes: Vec<f32> = harness.get_all_by_label("Shelf here").map(|n| n.rect().center().y).collect();
+    assert_eq!(boxes.len(), 2, "one between each pair of openings");
+    for y in boxes {
+        harness.get_all_by_label("Shelf here").find(|n| (n.rect().center().y - y).abs() < 1.0).unwrap().click();
+        harness.run();
+    }
+    let height = |harness: &mut App, opening: &str, text: &str| {
+        let y = harness.get_by_label(opening).rect().center().y;
+        harness.get_all_by_role(egui::accesskit::Role::TextInput).find(|n| (n.rect().center().y - y).abs() < 4.0).unwrap().click();
+        harness.run();
+        type_text(harness, text);
+        harness.key_press(Key::Enter);
+        harness.run();
+    };
+    height(&mut harness, "Bottom opening", "5");
+    height(&mut harness, "Opening 2", "8");
+    harness.get_by_label("Add the cabinet").click();
+    harness.run();
+    let doc = harness.state().document();
+    let (chest, _) = doc.container().instances().next().expect("added");
+    let Some(woodsketch_doc::template::Made { template: woodsketch_doc::template::Template::Cabinet(c), .. }) = doc.template_of(chest) else {
+        panic!("a cabinet")
+    };
+    assert_eq!(c.layout().unwrap()[..2], [(0.75, 5.75), (5.75, 13.75)]);
+    let names: Vec<String> = woodsketch_doc::cutlist::cut_list(doc.scene()).materials.iter().flat_map(|m| &m.parts).flat_map(|p| p.names.clone()).collect();
+    assert!(!names.iter().any(|n| n == "Shelf"), "{names:?}");
+    let drawers = doc.scene().container(&[chest]).unwrap().instances().filter(|(_, i)| doc.scene().definition(i.definition).unwrap().name == "Drawer").count();
+    assert_eq!(drawers, 3);
+}
+
 /// The Stock field of a template offers the wood's own thicknesses, as the Board panel does.
 #[test]
 fn a_templates_stock_is_picked_from_the_woods_thicknesses() {

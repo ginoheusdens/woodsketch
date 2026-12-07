@@ -161,7 +161,7 @@ fn sizes(ui: &mut egui::Ui, key: &str, template: &mut Template, thicknesses: &[f
                 length(ui, "Height", &t!("template-height"), &mut c.height);
                 length(ui, "Depth", &t!("template-depth"), &mut c.depth);
                 length(ui, "Stock", &t!("template-stock"), &mut c.stock);
-                ui.label(t!("template-shelves"));
+                ui.label(t!("template-shelves")).on_hover_text(t!("template-shelves-hint"));
                 ui.add(egui::DragValue::new(&mut c.shelves).range(0..=20));
                 ui.end_row();
                 if c.shelves > 0 {
@@ -206,7 +206,15 @@ fn sizes(ui: &mut egui::Ui, key: &str, template: &mut Template, thicknesses: &[f
                     };
                     // The salt is the opening's number, so each keeps its own dropdown however
                     // the openings happen to be named.
-                    pick(ui, key, &format!("opening {k}"), &label, &mut c.fills[k], &Fill::ALL, |f| f.name());
+                    valid &= opening_row(ui, key, k, &label, &mut c.fills[k], &mut c.heights[k]);
+                    // The division under it: a shelf, or nothing, as between stacked drawers.
+                    if k > 0 {
+                        let mut shelf = !c.no_shelf[k - 1];
+                        ui.label("");
+                        ui.checkbox(&mut shelf, t!("template-shelf-here")).on_hover_text(t!("template-shelf-here-hint"));
+                        ui.end_row();
+                        c.no_shelf[k - 1] = !shelf;
+                    }
                 }
                 let used = &c.fills[..=n.min(c.fills.len() - 1)];
                 let (drawers, doors) = (used.contains(&Fill::Drawer), used.contains(&Fill::Doors));
@@ -326,6 +334,41 @@ fn length_field(ui: &mut egui::Ui, key: (&str, &str), label: &str, value: &mut f
     }
     if response.lost_focus() && parsed.is_some() {
         text = format_length(*value);
+    }
+    ui.data_mut(|d| d.insert_temp(id, text));
+    parsed.is_some()
+}
+
+/// One of a cabinet's openings: what fills it, and its height -- `Auto` (0) to share what is left.
+/// `false` while the height doesn't read.
+fn opening_row(ui: &mut egui::Ui, key: &str, k: usize, label: &str, fill: &mut Fill, height: &mut f64) -> bool {
+    let auto = t!("template-height-auto");
+    let id = egui::Id::new(("template_opening_height", key, k));
+    let shown = |h: f64| if h <= 0.0 { auto.clone() } else { format_length(h) };
+    let mut text = ui.data(|d| d.get_temp::<String>(id)).unwrap_or_else(|| shown(*height));
+    ui.label(label);
+    let response = ui
+        .horizontal(|ui| {
+            egui::ComboBox::from_id_salt(("template_pick", key, format!("opening {k}"))).selected_text(fill.name()).show_ui(ui, |ui| {
+                for option in Fill::ALL {
+                    ui.selectable_value(fill, option, option.name());
+                }
+            });
+            crate::chrome::value_field(ui, &mut text, 70.0).0.on_hover_text(t!("template-height-hint"))
+        })
+        .inner;
+    ui.end_row();
+    let typed = text.trim();
+    let parsed = if typed.is_empty() || typed.eq_ignore_ascii_case(&auto) || typed.eq_ignore_ascii_case("auto") {
+        Some(0.0)
+    } else {
+        parse_shown(typed, *height).ok().filter(|v| *v > 0.0)
+    };
+    if let Some(h) = parsed {
+        *height = h;
+    }
+    if response.lost_focus() && parsed.is_some() {
+        text = shown(*height);
     }
     ui.data_mut(|d| d.insert_temp(id, text));
     parsed.is_some()

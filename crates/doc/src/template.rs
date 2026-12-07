@@ -29,6 +29,10 @@ const PANEL: f64 = 0.25;
 /// How far the top, bottom and shelves stop short of a back let into the sides.
 const BACK_PLAY: f64 = 1.0 / 16.0;
 
+// A cabinet carries a height and a shelf flag per opening, so it is a few hundred bytes beside the
+// others' few dozen. A template is made, kept on its definition and copied now and then, never
+// by the thousand, so it stays `Copy` rather than boxed.
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Template {
     Cabinet(Cabinet),
@@ -90,6 +94,69 @@ pub struct Cabinet {
     /// For a groove, or a back butted between the sides: how far in from the back edges it is.
     #[serde(default = "three_eighths")]
     pub back_inset: f64,
+    /// Each opening's height from the bottom, the clear space between what bounds it; 0 (Auto)
+    /// shares what is left with the other 0s. With none at 0 they have to add up.
+    #[serde(default)]
+    pub heights: [f64; MAX_OPENINGS],
+    /// Which divisions (`shelves` of them, from the bottom) have no shelf: the openings either
+    /// side meet, as drawers stacked on their slides do.
+    #[serde(default)]
+    pub no_shelf: [bool; MAX_OPENINGS],
+}
+
+impl Cabinet {
+    /// How many openings there are: one more than the divisions, up to `MAX_OPENINGS`.
+    pub fn openings(&self) -> usize {
+        (self.shelves as usize + 1).min(MAX_OPENINGS)
+    }
+
+    /// Whether division `k` (above opening `k`) is a shelf.
+    pub fn shelf_at(&self, k: usize) -> bool {
+        k + 1 < self.openings() && !self.no_shelf[k]
+    }
+
+    /// Each opening's bottom and top, from the bottom, worked out from `heights`.
+    pub fn layout(&self) -> Result<Vec<(f64, f64)>, String> {
+        let t = self.stock;
+        let count = self.openings();
+        let shelves = (0..count - 1).filter(|&k| self.shelf_at(k)).count();
+        let room = self.height - 2.0 * t - shelves as f64 * t;
+        let asked = &self.heights[..count];
+        if asked.iter().any(|h| *h < 0.0) {
+            return Err("An opening can't be less than nothing tall.".into());
+        }
+        let fixed: f64 = asked.iter().sum();
+        let free = asked.iter().filter(|h| **h <= 0.0).count();
+        if free == 0 {
+            // Every height typed: they have to add up, since quietly changing one of them would
+            // build something other than what was asked for.
+            if (fixed - room).abs() > 1.0 / 64.0 {
+                return Err(format!(
+                    "The openings add up to {} and there is {} between the top, bottom and shelves: leave one on Auto to take the rest.",
+                    crate::units::format_length(fixed),
+                    crate::units::format_length(room)
+                ));
+            }
+        }
+        let each = if free == 0 { 0.0 } else { (room - fixed) / free as f64 };
+        if free > 0 && each < 1.0 {
+            return Err(format!(
+                "Too many shelves and openings for the height: {} is left between the top, bottom and shelves.",
+                crate::units::format_length(room)
+            ));
+        }
+        let mut z = t;
+        let mut spans = Vec::with_capacity(count);
+        for (k, &h) in asked.iter().enumerate() {
+            let tall = if h <= 0.0 { each } else { h };
+            if tall < 1.0 {
+                return Err("Every opening must be over 1\" tall.".into());
+            }
+            spans.push((z, z + tall));
+            z += tall + if self.shelf_at(k) { t } else { 0.0 };
+        }
+        Ok(spans)
+    }
 }
 
 /// How a cabinet's back is held.
@@ -428,6 +495,8 @@ impl Default for Cabinet {
             stock: STOCK,
             adjustable: false,
             hinge: HingeSide::Left,
+            heights: [0.0; MAX_OPENINGS],
+            no_shelf: [false; MAX_OPENINGS],
             tenon: None,
             spacing: 6.0,
             count: 0,
@@ -507,10 +576,7 @@ impl Template {
                 if c.depth <= 2.0 {
                     return Err(small("depth", 2.0));
                 }
-                let room = c.height - 2.0 * c.stock - f64::from(c.shelves) * c.stock;
-                if room <= f64::from(c.shelves + 1) {
-                    return Err("Too many shelves for the height.".into());
-                }
+                c.layout()?;
                 if matches!(c.joints, CaseJoints::Biscuits | CaseJoints::LooseTenons) && c.count == 0 && c.spacing < 1.0 {
                     return Err(small("spacing", 1.0));
                 }
@@ -791,13 +857,12 @@ impl Parts<'_> {
         let bottom = self.board("Bottom", wood, DVec3::new(t, 0.0, 0.0), DVec3::X, DVec3::Y, [inside, deep, t]);
         let top = self.board("Top", wood, DVec3::new(t, 0.0, c.height - t), DVec3::X, DVec3::Y, [inside, deep, t]);
         let mut across = vec![bottom, top];
-        let n = f64::from(c.shelves);
-        let gap = (c.height - 2.0 * t - n * t) / (n + 1.0);
+        let spans = c.layout().map_err(|_| JoineryError::Size("The openings don't fit the height."))?;
         // Adjustable shelves: loose, 1/32" short of each side, each on four shelf pins.
         let shelf_play = 1.0 / 32.0;
         let mut loose = Vec::new();
-        for i in 0..c.shelves {
-            let z = t + gap * f64::from(i + 1) + t * f64::from(i);
+        // A shelf on each division that has one, on top of the opening below it.
+        for z in (0..spans.len()).filter(|&k| c.shelf_at(k)).map(|k| spans[k].1) {
             if c.adjustable {
                 self.board("Shelf", wood, DVec3::new(t + shelf_play, 0.0, z), DVec3::X, DVec3::Y, [inside - 2.0 * shelf_play, deep, t]);
                 loose.push(z);
@@ -850,7 +915,7 @@ impl Parts<'_> {
                 self.board("Back", plywood, DVec3::new(0.0, case_deep, c.height), DVec3::X, -DVec3::Z, [c.width, c.height, c.back_thickness]);
             }
         }
-        self.openings(&c, deep)?;
+        self.openings(&c, deep, &spans)?;
         Ok(())
     }
 
@@ -892,13 +957,21 @@ impl Parts<'_> {
     }
 
     /// Fill the cabinet's openings (between the bottom, shelves and top) with drawers and doors.
-    fn openings(&mut self, c: &Cabinet, deep: f64) -> Result<(), JoineryError> {
+    fn openings(&mut self, c: &Cabinet, deep: f64, spans: &[(f64, f64)]) -> Result<(), JoineryError> {
         let t = c.stock;
-        let n = c.shelves as usize;
-        let gap = (c.height - 2.0 * t - n as f64 * t) / (n as f64 + 1.0);
-        for k in 0..=n.min(MAX_OPENINGS - 1) {
-            let z0 = t + k as f64 * (gap + t);
-            let opening = Opening { x0: t, x1: c.width - t, z0, z1: z0 + gap, deep, first: k == 0, last: k == n, case: t };
+        let last = spans.len() - 1;
+        // How far an overlay front reaches past each end of its opening: over the case to 1/16"
+        // of its edge, halfway over a shelf, and to a 1/16" gap where two openings meet.
+        let edge = t - REVEAL;
+        let reach = |division: Option<usize>| match division {
+            None => edge,
+            Some(k) if c.shelf_at(k) => t / 2.0 - REVEAL / 2.0,
+            Some(_) => -REVEAL / 2.0,
+        };
+        for (k, &(z0, z1)) in spans.iter().enumerate() {
+            let below = reach(k.checked_sub(1));
+            let above = reach((k < last).then_some(k));
+            let opening = Opening { x0: t, x1: c.width - t, z0, z1, deep, below, above, case: t };
             match c.fills[k] {
                 Fill::Open => {}
                 Fill::Drawer => self.drawer_in(c, &opening)?,
@@ -1194,8 +1267,9 @@ struct Opening {
     z0: f64,
     z1: f64,
     deep: f64,
-    first: bool,
-    last: bool,
+    /// How far an overlay front reaches below and above the opening.
+    below: f64,
+    above: f64,
     /// The case's stock (how much an overlay front covers).
     case: f64,
 }
@@ -1208,14 +1282,7 @@ impl Opening {
         match fronts {
             Fronts::Overlay => {
                 let edge = t - REVEAL;
-                let shared = t / 2.0 - REVEAL / 2.0;
-                Rect {
-                    x0: self.x0 - edge,
-                    x1: self.x1 + edge,
-                    z0: self.z0 - if self.first { edge } else { shared },
-                    z1: self.z1 + if self.last { edge } else { shared },
-                    y0: -t,
-                }
+                Rect { x0: self.x0 - edge, x1: self.x1 + edge, z0: self.z0 - self.below, z1: self.z1 + self.above, y0: -t }
             }
             Fronts::Inset => Rect { x0: self.x0 + REVEAL, x1: self.x1 - REVEAL, z0: self.z0 + REVEAL, z1: self.z1 - REVEAL, y0: 0.0 },
         }
@@ -1432,6 +1499,60 @@ mod tests {
         assert_eq!(all_closed(&doc, group), 5, "front, back, two sides and the bottom");
         let hardware = crate::cutlist::cut_list(doc.scene()).hardware(doc.scene());
         assert_eq!(hardware, [("5 x 19 x 30 mm loose tenon".to_owned(), 4)], "1/2\" stock takes 5 mm tenons, one at each corner of an 8\" box");
+    }
+
+    /// Three drawers stacked on their slides, no shelves between, each opening its own height.
+    #[test]
+    fn drawers_stack_without_shelves_each_its_own_height() {
+        let mut fills = [Fill::Open; MAX_OPENINGS];
+        fills[..3].fill(Fill::Drawer);
+        let mut heights = [0.0; MAX_OPENINGS];
+        heights[0] = 5.0;
+        heights[1] = 8.0;
+        let mut no_shelf = [false; MAX_OPENINGS];
+        no_shelf[..2].fill(true);
+        let c = Cabinet { shelves: 2, fills, heights, no_shelf, depth: 20.0, ..Default::default() };
+        let spans = c.layout().unwrap();
+        // 36" less a 3/4" top and bottom: 34 1/2" inside, 5" and 8" asked, the top takes 21 1/2".
+        assert_eq!(spans, [(0.75, 5.75), (5.75, 13.75), (13.75, 35.25)]);
+        let mut doc = Document::default();
+        let group = doc.add_template(&Template::Cabinet(c), None).unwrap();
+        let names = cut_list_names(&doc);
+        assert!(!names.iter().any(|(n, _)| n.contains("Shelf")), "no shelves: {names:?}");
+        let fronts: Vec<(f64, f64)> = {
+            let inside = doc.scene().container(&[group]).unwrap();
+            let mut z: Vec<(f64, f64)> = inside
+                .instances()
+                .filter(|(_, i)| doc.scene().definition(i.definition).unwrap().name == "Drawer")
+                .flat_map(|(_, drawer)| {
+                    let d = doc.scene().definition(drawer.definition).unwrap();
+                    d.container
+                        .instances()
+                        .filter(|(_, i)| doc.scene().definition(i.definition).unwrap().name == "Drawer front")
+                        .map(|(_, i)| {
+                            let (lo, hi) = doc.scene().definition(i.definition).unwrap().container.model.bounds().unwrap();
+                            let [a, b] = [lo, hi].map(|p| (drawer.transform * i.transform).transform_point3(p).z);
+                            (a.min(b), a.max(b))
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .collect();
+            z.sort_by(|a, b| a.0.total_cmp(&b.0));
+            z
+        };
+        assert_eq!(fronts.len(), 3, "three drawers");
+        for pair in fronts.windows(2) {
+            assert!((pair[1].0 - pair[0].1 - REVEAL).abs() < 1e-9, "a 1/16\" gap between fronts: {fronts:?}");
+        }
+    }
+
+    #[test]
+    fn openings_that_dont_fit_say_so() {
+        let mut heights = [0.0; MAX_OPENINGS];
+        heights[0] = 20.0;
+        heights[1] = 20.0;
+        let c = Cabinet { shelves: 1, heights, ..Default::default() };
+        assert!(Template::Cabinet(c).check().is_err(), "40\" of openings in a 36\" cabinet");
     }
 
     #[test]
