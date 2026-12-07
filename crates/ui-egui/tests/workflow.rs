@@ -2744,6 +2744,35 @@ fn template_sizes_take_tab_or_enter_to_the_next_one() {
     assert!((hi.x - lo.x - 20.0).abs() < 1e-9 && (hi.z - lo.z - 6.0).abs() < 1e-9 && (hi.y - lo.y - 12.0).abs() < 1e-9, "{:?}", hi - lo);
 }
 
+/// A cabinet already made can have its back changed from applied to a rabbet in its Sizes panel,
+/// with the Templates panel open beside it.
+#[test]
+fn a_cabinets_back_joint_can_be_changed_after() {
+    use egui_kittest::kittest::Queryable;
+    let mut harness = app();
+    harness.get_by_label("Templates").click();
+    harness.run();
+    harness.get_by_label("Add the cabinet").click();
+    harness.run();
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert!(harness.query_by_label("Change size").is_some(), "the made cabinet's own sizes show");
+    let pickers = harness.get_all_by_role(egui::accesskit::Role::ComboBox).filter(|n| n.value().as_deref() == Some("Over the back edges")).count();
+    assert_eq!(pickers, 2, "the Templates panel's and the cabinet's own, apart");
+    // Put the Templates panel away, so the one left is the cabinet's.
+    harness.get_by_label("Close Templates").click();
+    harness.run();
+    harness.get(egui_kittest::kittest::by().role(egui::accesskit::Role::ComboBox).value("Over the back edges")).click();
+    harness.run();
+    harness.get_by_label("Rabbet").click();
+    harness.run();
+    harness.get_by_label("Change size").click();
+    harness.run();
+    let doc = harness.state().document();
+    let lets_in = doc.scene().joints.iter().filter(|j| doc.scene().definition(j.cut).is_some_and(|d| d.name == "Back")).count();
+    assert_eq!(lets_in, 2, "the back now in a rabbet in both sides");
+}
+
 /// Enter goes on past the Stock field's drop-down to the next field, as it does everywhere else:
 /// a cabinet's Shelves, which takes what is typed.
 #[test]

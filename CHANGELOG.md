@@ -39,6 +39,8 @@ What's New shows the lead in the strong colour, GitHub shows it in bold.
   gets the keyboard, so typing replaces it, in the Templates panel and in Entity Info.
 - **A new template can go down on the origin** - click with it snapped to the origin, or press
   Enter to put it down where it shows; it used to be refused as a move of nothing.
+- **A made template's drop-downs work with the Templates panel open** - its joints, back, openings
+  and the rest no longer answer to the Templates panel's own drop-down of the same name.
 - **The Claude Code plugin is a skill rather than a server** - it teaches Claude to drive
   woodsketch-cli directly, so there is nothing to launch and nothing to go wrong on a machine
   with no shell. The MCP server is unchanged: one line of configuration, or one click from the
