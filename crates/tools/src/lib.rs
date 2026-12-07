@@ -1224,6 +1224,13 @@ impl Tools {
     pub fn enter(&mut self, doc: &mut Document) {
         let typed = std::mem::take(&mut self.typed);
         if typed.trim().is_empty() {
+            // Enter alone puts down a template, 3D text or paste being carried, where it shows.
+            if self.active == ToolId::Move
+                && self.move_tool.is_pasting()
+                && let Err(message) = self.move_tool.put_down(doc)
+            {
+                self.message = Some(message);
+            }
             return;
         }
         let result = match self.active {
@@ -1969,6 +1976,37 @@ mod tests {
         // Clicking empty space closes the group.
         tools.pointer(PointerEvent::Click { pos: Vec2::new(5.0, 5.0), count: 1, mods }, &mut doc, &mut camera, size);
         assert!(doc.path().is_empty());
+    }
+
+    /// A new template is built at the origin and carried: a click with it snapped back onto the
+    /// origin puts it down there, and so does Enter with nothing typed.
+    #[test]
+    fn a_carried_template_goes_down_on_the_origin_by_click_or_enter() {
+        use woodsketch_view::StandardView;
+        let cabinet = woodsketch_doc::template::Template::Cabinet(Default::default());
+        let mut camera = OrbitCamera { target: glam::Vec3::new(15.0, 6.0, 18.0), distance: 150.0, ..Default::default() };
+        camera.set_view(StandardView::Iso);
+        let size = Vec2::new(1000.0, 800.0);
+        let origin = camera.project(glam::Vec3::ZERO, size).unwrap();
+        let away = camera.project(glam::Vec3::new(40.0, 40.0, 0.0), size).unwrap();
+
+        let mut doc = Document::default();
+        let mut tools = Tools::default();
+        tools.place_template(&mut doc, &cabinet, None).unwrap();
+        tools.pointer(PointerEvent::Move(away), &mut doc, &mut camera, size);
+        tools.pointer(PointerEvent::Move(origin), &mut doc, &mut camera, size);
+        assert_eq!(tools.overlay(&doc).snap.map(|s| s.kind), Some(SnapKind::Origin));
+        tools.pointer(PointerEvent::Click { pos: origin, count: 1, mods: Modifiers::default() }, &mut doc, &mut camera, size);
+        assert!(!tools.move_tool.is_pasting(), "put down: {:?}", tools.message);
+        assert_eq!(doc.bounds().unwrap().0, DVec3::ZERO, "on the origin");
+        assert!(doc.undo() && doc.bounds().is_none(), "building and putting down are one step");
+
+        let mut doc = Document::default();
+        let mut tools = Tools::default();
+        tools.place_template(&mut doc, &cabinet, None).unwrap();
+        tools.enter(&mut doc);
+        assert!(!tools.move_tool.is_pasting(), "Enter put it down");
+        assert_eq!(doc.bounds().unwrap().0, DVec3::ZERO);
     }
 
     /// Push/Pull, idle, closes the group just drawn in with a click outside its box, as Select

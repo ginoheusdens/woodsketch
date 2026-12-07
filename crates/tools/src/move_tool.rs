@@ -122,6 +122,11 @@ impl MoveTool {
         self.pasting = true;
     }
 
+    /// Enter with nothing typed: put down what is being carried where it is shown now.
+    pub fn put_down(&mut self, doc: &mut Document) -> Result<(), String> {
+        if self.is_pasting() { self.finish(doc, None) } else { Ok(()) }
+    }
+
     /// Whether it's carrying what was just pasted.
     pub fn is_pasting(&self) -> bool {
         self.pasting && self.op.is_some()
@@ -385,6 +390,16 @@ impl MoveTool {
         let Some(op) = &self.op else { return Ok(()) };
         let offset = typed.unwrap_or(op.offset);
         if offset.length() < EPS {
+            // Something carried is already in the drawing where it was made or pasted: putting
+            // it down right there (a new template on the origin) is a placement, not a move of
+            // nothing, and leaves the step it arrived in as it is.
+            if self.pasting {
+                self.op = None;
+                self.snap = None;
+                self.pasting = false;
+                self.last = None;
+                return Ok(());
+            }
             return Err(t!("tool-move-away-from-base"));
         }
         let done = Done { entities: op.entities.clone(), offset, copy: self.copy.then_some(Array { count: 1, divide: false }), model_version: 0 };
