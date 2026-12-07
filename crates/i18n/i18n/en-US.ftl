@@ -533,6 +533,7 @@ template-width = Width
 template-height = Height
 template-depth = Depth
 template-stock = Stock
+template-stock-pick-hint = The thicknesses this wood comes in
 template-top = Top
 template-shelves = Shelves
 template-adjustable = Adjustable (on shelf pins)

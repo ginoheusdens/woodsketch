@@ -40,7 +40,7 @@ pub fn new(ui: &mut egui::Ui, doc: &mut Document, tools: &mut woodsketch_tools::
         });
         ui.end_row();
     });
-    let valid = sizes(ui, "new", &mut draft.template);
+    let valid = sizes(ui, "new", &mut draft.template, &thicknesses(doc, &draft.wood));
     let check = draft.template.check();
     if let Err(why) = &check
         && valid
@@ -84,7 +84,7 @@ pub fn change(ui: &mut egui::Ui, doc: &mut Document, instance: InstanceId, made:
         ui.end_row();
     });
     ui.data_mut(|d| d.insert_temp(wood_id, wood.clone()));
-    let valid = sizes(ui, &format!("{instance:?}"), &mut template);
+    let valid = sizes(ui, &format!("{instance:?}"), &mut template, &thicknesses(doc, &wood));
     let check = template.check();
     if let Err(why) = &check
         && valid
@@ -129,15 +129,25 @@ fn wood_id_for(doc: &mut Document, name: &str) -> Option<woodsketch_doc::Materia
     LIBRARY.iter().find(|p| p.name == name).map(|p| doc.add_preset(p))
 }
 
-/// The template's sizes and joints; `false` while a size doesn't read as one.
-fn sizes(ui: &mut egui::Ui, key: &str, template: &mut Template) -> bool {
+/// The thicknesses the wood called `name` comes in (the drawing's material, else the library's),
+/// for the Stock drop-down.
+fn thicknesses(doc: &Document, name: &str) -> Vec<f64> {
+    let standard = doc.scene().materials().find(|(_, m)| m.name == name).map(|(_, m)| m.standard.clone());
+    let standard = standard.or_else(|| LIBRARY.iter().find(|p| p.name == name).map(|p| p.material().standard));
+    standard.map(|s| s.thicknesses).unwrap_or_default()
+}
+
+/// The template's sizes and joints; `false` while a size doesn't read as one. `thicknesses` are
+/// the wood's standard ones, offered beside each Stock field.
+fn sizes(ui: &mut egui::Ui, key: &str, template: &mut Template, thicknesses: &[f64]) -> bool {
     let mut valid = true;
     // Each template keeps its own typed text, so switching from Cabinet to Drawer doesn't carry a
     // cabinet's width over.
     let key = &format!("{key} {}", template.name());
     egui::Grid::new(("template_sizes", key, template.name())).num_columns(2).spacing([8.0, 4.0]).show(ui, |ui| {
         let mut length = |ui: &mut egui::Ui, salt: &str, label: &str, value: &mut f64| {
-            valid &= length_field(ui, (key, salt), label, value);
+            let offered = if salt == "Stock" { thicknesses } else { &[] };
+            valid &= length_field(ui, (key, salt), label, value, offered);
         };
         match template {
             Template::Cabinet(c) => {
@@ -236,13 +246,39 @@ fn sizes(ui: &mut egui::Ui, key: &str, template: &mut Template) -> bool {
 }
 
 /// A length typed as in the Measurements box (`30`, `2'6"`, `760mm`). Keeps what's typed
-/// while it doesn't read; `false` then.
-fn length_field(ui: &mut egui::Ui, key: (&str, &str), label: &str, value: &mut f64) -> bool {
+/// while it doesn't read; `false` then. Where `offered` has sizes (a wood's standard
+/// thicknesses), a drop-down beside the field picks one of them instead of typing it.
+fn length_field(ui: &mut egui::Ui, key: (&str, &str), label: &str, value: &mut f64, offered: &[f64]) -> bool {
     let id = egui::Id::new(("template_length", key));
     let mut text = ui.data(|d| d.get_temp::<String>(id)).unwrap_or_else(|| format_length(*value));
     ui.label(label);
-    let response = ui.add(egui::TextEdit::singleline(&mut text).desired_width(80.0));
+    let mut picked = None;
+    let response = ui
+        .horizontal(|ui| {
+            let response = ui.add(egui::TextEdit::singleline(&mut text).desired_width(80.0));
+            if !offered.is_empty() {
+                egui::ComboBox::from_id_salt(("template_offered", key))
+                    .selected_text("")
+                    .width(24.0)
+                    .show_ui(ui, |ui| {
+                        for &size in offered {
+                            if ui.selectable_label((size - *value).abs() < 1e-9, format_length(size)).clicked() {
+                                picked = Some(size);
+                            }
+                        }
+                    })
+                    .response
+                    .on_hover_text(t!("template-stock-pick-hint"));
+            }
+            response
+        })
+        .inner;
     ui.end_row();
+    // A size picked from the list is that size exactly, even where it shows rounded.
+    if let Some(size) = picked {
+        *value = size;
+        text = format_length(size);
+    }
     let parsed = parse_length(&text).ok().filter(|v| *v > 0.0);
     if let Some(v) = parsed {
         *value = v;

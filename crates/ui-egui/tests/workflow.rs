@@ -2610,6 +2610,32 @@ fn the_sizes_panel_changes_a_components_own_numbers() {
     assert_ne!(now, group, "built again, so it is a new placement");
 }
 
+/// The Stock field of a template offers the wood's own thicknesses, as the Board panel does.
+#[test]
+fn a_templates_stock_is_picked_from_the_woods_thicknesses() {
+    use egui_kittest::kittest::Queryable;
+    let mut harness = app();
+    harness.get_by_label("Templates").click();
+    harness.run();
+    harness.get_by_label("Drawer").click();
+    harness.run();
+    // Pine comes 3/4", 1", 1 1/4" and 1 3/4"; the drawer's box starts at 1/2".
+    let stock = harness.get_by_label("Stock").rect().center().y;
+    let offered =
+        harness.get_all_by_role(egui::accesskit::Role::ComboBox).find(|n| (n.rect().center().y - stock).abs() < 4.0).expect("a drop-down beside Stock");
+    offered.click();
+    harness.run();
+    harness.get_by_label("3/4\"").click();
+    harness.run();
+    let field = harness.get_all_by_role(egui::accesskit::Role::TextInput).find(|n| (n.rect().center().y - stock).abs() < 4.0).unwrap();
+    assert_eq!(field.value().as_deref(), Some("3/4\""));
+    harness.get_by_label("Add the drawer").click();
+    harness.run();
+    let doc = harness.state().document();
+    let list = woodsketch_doc::cutlist::cut_list(doc.scene());
+    assert!(list.materials.iter().flat_map(|m| &m.parts).any(|p| (p.thickness - 0.75).abs() < 1e-9), "the box is 3/4\" stock");
+}
+
 #[test]
 fn templates_panel_adds_a_door_on_its_own() {
     use egui_kittest::kittest::Queryable;
