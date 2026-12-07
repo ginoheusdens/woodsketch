@@ -42,6 +42,8 @@ What's New shows the lead in the strong colour, GitHub shows it in bold.
   gets the keyboard, so typing replaces it, in the Templates panel and in Entity Info.
 - **A new template can go down on the origin** - click with it snapped to the origin, or press
   Enter to put it down where it shows; it used to be refused as a move of nothing.
+- **A made template's drop-downs work with the Templates panel open** - its joints, back, openings
+  and the rest no longer answer to the Templates panel's own drop-down of the same name.
 
 ## 0.2.21
 - **A build sheet says which way round it is drawn** - two sides drawn as their own parts share one page, and it now says which readings reverse for the other, so an assembly step about it no longer looks like it disagrees
