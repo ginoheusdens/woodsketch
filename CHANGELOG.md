@@ -15,6 +15,9 @@ What's New shows the lead in the strong colour, GitHub shows it in bold.
 
 ## 0.2.13
 
+- **Resize a board from Entity Info** - type its length, width or thickness (`30`, `3/4"`,
+  `760mm`) and it changes from the end it was started at, and the Stock list cuts it from
+  another standard size of its material, a 2x4 made a 2x6 or a 3/4" shelf made 1/2".
 - **The Claude Code plugin is a skill rather than a server** - it teaches Claude to drive
   woodsketch-cli directly, so there is nothing to launch and nothing to go wrong on a machine
   with no shell. The MCP server is unchanged: one line of configuration, or one click from the

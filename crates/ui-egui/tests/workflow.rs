@@ -1628,8 +1628,11 @@ fn entity_info_shows_a_parts_grain_and_lets_you_turn_it() {
     };
     harness.run();
     type_text(&mut harness, "Z");
-    assert!(harness.query_by_label("30\" x 12\" x 3/4\"").is_some(), "size, longest side first");
-    assert!(harness.query_by_label("Red Oak, 3/4\" board, glued up from 2").is_some(), "12\" is wider than any red oak board");
+    assert_eq!(sizes(&harness), ["30\"", "12\"", "3/4\""], "size, longest side first");
+    assert!(
+        harness.query(egui_kittest::kittest::by().role(egui::accesskit::Role::ComboBox).value("Red Oak, 3/4\" board, glued up from 2")).is_some(),
+        "12\" is wider than any red oak board"
+    );
     assert!(harness.state().tools().overlay(harness.state().document()).grain.is_some(), "a grain arrow");
     snapshot(&mut harness, "part_grain_along_length");
     // Turn the grain to run up the 12" side.
@@ -1638,8 +1641,80 @@ fn entity_info_shows_a_parts_grain_and_lets_you_turn_it() {
     harness.get_by_label("Along the 12\" side").click();
     harness.run();
     assert_eq!(harness.state().document().part_size(door), Some([12.0, 30.0, 0.75]));
-    assert!(harness.query_by_label("12\" x 30\" x 3/4\"").is_some());
+    assert_eq!(sizes(&harness), ["12\"", "30\"", "3/4\""]);
     snapshot(&mut harness, "part_grain_turned");
+}
+
+/// Entity Info's length, width and thickness fields, in that order.
+fn sizes(harness: &App) -> Vec<String> {
+    use egui_kittest::kittest::Queryable;
+    let fields = ["Length", "Width", "Thickness"].map(|name| harness.get_by_label(name).rect().center().y);
+    let mut inputs: Vec<_> = harness.get_all_by_role(egui::accesskit::Role::TextInput).map(|n| (n.rect().center().y, n.value().unwrap_or_default())).collect();
+    inputs.sort_by(|a, b| a.0.total_cmp(&b.0));
+    fields.iter().map(|y| inputs.iter().find(|(at, _)| (at - y).abs() < 4.0).expect("a field beside its label").1.clone()).collect()
+}
+
+#[test]
+fn entity_info_resizes_a_board_as_typed() {
+    use egui_kittest::kittest::Queryable;
+    use glam::DVec3;
+    use woodsketch_doc::board::Board;
+    let mut harness = app();
+    let stud = {
+        let doc = harness.state_mut().document_mut();
+        let board = Board { origin: DVec3::ZERO, length_dir: DVec3::X, width_dir: DVec3::Y, length: 96.0, width: 3.5, thickness: 1.5 };
+        let stud = doc.add_board(&board, None).unwrap();
+        doc.selection_mut().extend([woodsketch_doc::Entity::Instance(stud)]);
+        stud
+    };
+    harness.run();
+    type_text(&mut harness, "Z");
+    assert_eq!(sizes(&harness), ["96\"", "3 1/2\"", "1 1/2\""]);
+    // Type a length in millimeters and press Enter: one undo step, the start end stays put.
+    let length = harness.get_by_label("Length").rect().center().y;
+    let field = harness.get_all_by_role(egui::accesskit::Role::TextInput).find(|n| (n.rect().center().y - length).abs() < 4.0).unwrap();
+    field.click();
+    harness.run();
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    type_text(&mut harness, "1219.2mm");
+    assert_eq!(harness.state().tools().active(), ToolId::Select, "typing a size isn't tool shortcuts");
+    harness.key_press(Key::Enter);
+    harness.run();
+    let doc = harness.state().document();
+    assert_eq!(doc.part_size(stud), Some([48.0, 3.5, 1.5]));
+    assert_eq!(doc.bounds().unwrap().0, DVec3::ZERO, "the start end didn't move");
+    assert_eq!(sizes(&harness), ["48\"", "3 1/2\"", "1 1/2\""]);
+    harness.state_mut().document_mut().undo();
+    harness.run();
+    assert_eq!(sizes(&harness), ["96\"", "3 1/2\"", "1 1/2\""], "an undo shows in the fields at once");
+}
+
+#[test]
+fn entity_info_cuts_a_stud_from_other_stock() {
+    use egui_kittest::kittest::Queryable;
+    use glam::DVec3;
+    use woodsketch_doc::board::Board;
+    let mut harness = app();
+    let stud = {
+        let doc = harness.state_mut().document_mut();
+        let pine = doc.add_preset(woodsketch_doc::library::LIBRARY.iter().find(|p| p.name == "Pine Lumber").unwrap());
+        let board = Board { origin: DVec3::ZERO, length_dir: DVec3::X, width_dir: DVec3::Y, length: 96.0, width: 3.5, thickness: 1.5 };
+        let stud = doc.add_board(&board, Some(pine)).unwrap();
+        doc.selection_mut().extend([woodsketch_doc::Entity::Instance(stud)]);
+        stud
+    };
+    harness.run();
+    type_text(&mut harness, "Z");
+    harness.get(egui_kittest::kittest::by().role(egui::accesskit::Role::ComboBox).value("Pine Lumber, 2x4")).click();
+    harness.run();
+    // The list of lumber sizes is long: bring 2x6 into view before clicking it.
+    harness.get_by_label("2x6").scroll_to_me();
+    harness.run();
+    harness.get_by_label("2x6").click();
+    harness.run();
+    assert_eq!(harness.state().document().part_size(stud), Some([96.0, 5.5, 1.5]));
+    assert_eq!(sizes(&harness), ["96\"", "5 1/2\"", "1 1/2\""]);
+    assert!(harness.query(egui_kittest::kittest::by().role(egui::accesskit::Role::ComboBox).value("Pine Lumber, 2x6")).is_some());
 }
 
 #[test]
@@ -3617,14 +3692,14 @@ fn view_units_switches_lengths_to_millimeters() {
         doc.selection_mut().extend([board]);
     }
     harness.run();
-    assert!(harness.query_by_label_contains("24\" x 3 1/2\" x 1 1/2\"").is_some(), "inches to start");
+    assert_eq!(sizes(&harness), ["24\"", "3 1/2\"", "1 1/2\""], "inches to start");
     harness.get_by_label("View").click();
     harness.run();
     harness.get_by_label_contains("Units").click();
     harness.run();
     harness.get_by_label("Millimeters").click();
     harness.run();
-    assert!(harness.query_by_label_contains("609.6 mm x 88.9 mm x 38.1 mm").is_some(), "Entity Info in millimeters");
+    assert_eq!(sizes(&harness), ["609.6 mm", "88.9 mm", "38.1 mm"], "Entity Info in millimeters");
     // Back to inches for any test that runs on this thread next.
     woodsketch_doc::units::set_units(woodsketch_doc::units::Units::Inches);
 }

@@ -8,10 +8,11 @@
 
 use eframe::egui;
 use egui_phosphor::regular as ph;
+use woodsketch_doc::board::{Stock, stock_options};
 use woodsketch_doc::cutlist::Part;
 use woodsketch_doc::cutplan::{glue_up, match_stock};
-use woodsketch_doc::part::{Cut, EdgeJoint, GlueUp, PartAxis, PartInfo};
-use woodsketch_doc::units::format_length;
+use woodsketch_doc::part::{Cut, EdgeJoint, GlueUp, PartAxis, PartInfo, ResizeError};
+use woodsketch_doc::units::{format_length, parse_length};
 use woodsketch_i18n::t;
 
 use woodsketch_doc::{Document, Entity, InstanceId, Material, MaterialKind};
@@ -55,8 +56,8 @@ pub fn show(ui: &mut egui::Ui, doc: &mut Document, tools: &mut woodsketch_tools:
         return;
     };
     egui::Grid::new(("part_info", instance)).num_columns(2).spacing([8.0, 4.0]).show(ui, |ui| {
-        size_row(ui, &facts);
-        stock_row(ui, &facts);
+        size_rows(ui, doc, instance, &facts);
+        stock_row(ui, doc, instance, &facts);
         grain_row(ui, doc, instance, &facts);
         reference_row(ui, doc, tools, instance, &facts);
         if facts.sawn() {
@@ -67,19 +68,107 @@ pub fn show(ui: &mut egui::Ui, doc: &mut Document, tools: &mut woodsketch_tools:
     });
 }
 
-/// Length x width x thickness, length along the grain.
-pub(crate) fn size_row(ui: &mut egui::Ui, facts: &Facts) {
-    let [length, width, thickness] = facts.size;
-    ui.label(t!("part-size"));
-    ui.label(format!("{} x {} x {}", format_length(length), format_length(width), format_length(thickness))).on_hover_text(t!("part-size-hint"));
+/// Length, width and thickness (length along the grain), each typed as in the Measurements box
+/// (`3/4"`, `38mm`, `2'6`). Enter or leaving the field resizes the part from its start side, as
+/// one undo step; Esc puts the number back.
+pub(crate) fn size_rows(ui: &mut egui::Ui, doc: &mut Document, instance: InstanceId, facts: &Facts) {
+    let refused = egui::Id::new(("part_size_refused", instance));
+    for (which, &size) in facts.size.iter().enumerate() {
+        ui.label(match which {
+            0 => t!("part-length"),
+            1 => t!("part-width"),
+            _ => t!("part-thickness"),
+        })
+        .on_hover_text(t!("part-size-hint"));
+        if let Some(outcome) = size_field(ui, doc, instance, which, size) {
+            ui.data_mut(|d| match outcome {
+                Ok(()) => d.remove::<String>(refused),
+                Err(why) => {
+                    d.insert_temp(refused, why);
+                }
+            });
+        }
+        ui.end_row();
+    }
+    if let Some(why) = ui.data(|d| d.get_temp::<String>(refused)) {
+        ui.label("");
+        ui.colored_label(ui.visuals().warn_fg_color, why);
+        ui.end_row();
+    }
+}
+
+/// One of the three sizes. `Some` once something was typed and the field let go: whether it took.
+fn size_field(ui: &mut egui::Ui, doc: &mut Document, instance: InstanceId, which: usize, size: f64) -> Option<Result<(), String>> {
+    let id = egui::Id::new(("part_size", instance, which));
+    // What is being typed is kept only while the field has the keyboard, so an undo or a resize
+    // made elsewhere shows at once.
+    let mut text = ui.data(|d| d.get_temp::<String>(id)).unwrap_or_else(|| format_length(size));
+    let response = ui.add(egui::TextEdit::singleline(&mut text).desired_width(ui.spacing().combo_width));
+    if response.has_focus() {
+        ui.data_mut(|d| d.insert_temp(id, text));
+        return None;
+    }
+    ui.data_mut(|d| d.remove::<String>(id));
+    if !response.lost_focus() || ui.input(|i| i.key_pressed(egui::Key::Escape)) || text.trim() == format_length(size) {
+        return None;
+    }
+    let Some(wanted) = parse_length(&text).ok().filter(|v| *v > 0.0) else {
+        return Some(Err(t!("part-size-unreadable", "text" => text.trim())));
+    };
+    Some(doc.set_part_size(instance, which, wanted).map_err(|e| refusal(e, text.trim())))
+}
+
+/// The stock it comes out of, or a warning where nothing it is made of will do. Where the
+/// material comes in standard sizes it is a drop-down of them: picking one cuts the part from
+/// that instead (a 2x4 made a 2x6, a 3/4" shelf made 1/2"), keeping its length.
+pub(crate) fn stock_row(ui: &mut egui::Ui, doc: &mut Document, instance: InstanceId, facts: &Facts) {
+    ui.label(t!("part-stock"));
+    let options = facts.material.as_ref().map(stock_options).unwrap_or_default();
+    if options.is_empty() {
+        stock_value(ui, facts);
+    } else {
+        let [_, width, thickness] = facts.size;
+        let close = |a: f64, b: f64| (a - b).abs() < 1e-6;
+        let current = options.iter().position(|(_, stock)| match *stock {
+            Stock::Section { thickness: t, width: w } => close(t, thickness) && close(w, width),
+            Stock::Thickness(t) => close(t, thickness),
+        });
+        let shown = stock_line(facts).unwrap_or_else(|| t!("part-stock-other", "size" => format!("{} x {}", format_length(thickness), format_length(width))));
+        let mut picked = None;
+        egui::ComboBox::from_id_salt(("part_stock", instance))
+            .selected_text(shown)
+            .show_ui(ui, |ui| {
+                for (i, (name, stock)) in options.iter().enumerate() {
+                    if ui.selectable_label(current == Some(i), name).clicked() {
+                        picked = Some(*stock);
+                    }
+                }
+            })
+            .response
+            .on_hover_text(t!("part-stock-pick-hint"));
+        if let Some(stock) = picked {
+            let refused = egui::Id::new(("part_size_refused", instance));
+            match doc.set_part_stock(instance, stock) {
+                Ok(()) => ui.data_mut(|d| d.remove::<String>(refused)),
+                Err(e) => {
+                    let why = refusal(e, "");
+                    ui.data_mut(|d| d.insert_temp(refused, why));
+                }
+            }
+        }
+    }
     ui.end_row();
 }
 
-/// The stock it comes out of, or a warning where nothing it is made of will do.
-pub(crate) fn stock_row(ui: &mut egui::Ui, facts: &Facts) {
-    ui.label(t!("part-stock"));
-    stock_value(ui, facts);
-    ui.end_row();
+/// What the panel says when a size or a stock can't be had.
+fn refusal(e: ResizeError, text: &str) -> String {
+    match e {
+        ResizeError::NotAPart => t!("part-assembly"),
+        ResizeError::Locked => t!("part-size-locked"),
+        ResizeError::TooSmall => t!("part-size-unreadable", "text" => text),
+        ResizeError::TooShort => t!("part-size-too-short"),
+        ResizeError::WouldBreak => t!("part-size-would-break"),
+    }
 }
 
 /// The stock line itself, without its label: a layout may want it somewhere other than a row.
@@ -88,16 +177,10 @@ pub(crate) fn stock_value(ui: &mut egui::Ui, facts: &Facts) {
         ui.colored_label(ui.visuals().warn_fg_color, t!("part-needs-material"));
         return;
     };
-    let part = facts.as_part();
-    match match_stock(&part, m.kind, &m.standard) {
-        Ok(stock) => match glue_up(&part, &m.standard).filter(|_| m.kind == MaterialKind::SolidWood) {
-            Some(n) => {
-                ui.label(t!("part-stock-glued-up", "material" => m.name.as_str(), "stock" => stock.name.as_str(), "boards" => n));
-            }
-            None => {
-                ui.label(t!("part-stock-line", "material" => m.name.as_str(), "stock" => stock.name.as_str()));
-            }
-        },
+    match match_stock(&facts.as_part(), m.kind, &m.standard) {
+        Ok(_) => {
+            ui.label(stock_line(facts).unwrap_or_default());
+        }
         Err(reason) if !matches!(m.kind, MaterialKind::Hardware | MaterialKind::Other) => {
             ui.colored_label(ui.visuals().warn_fg_color, format!("{} {}", ph::WARNING, m.name)).on_hover_text(reason);
         }
@@ -105,6 +188,17 @@ pub(crate) fn stock_value(ui: &mut egui::Ui, facts: &Facts) {
             ui.label(&m.name);
         }
     }
+}
+
+/// "Red Oak, 3/4\" board" (and how many boards it is glued up from), where the stock matched.
+fn stock_line(facts: &Facts) -> Option<String> {
+    let m = facts.material.as_ref()?;
+    let part = facts.as_part();
+    let stock = match_stock(&part, m.kind, &m.standard).ok()?;
+    Some(match glue_up(&part, &m.standard).filter(|_| m.kind == MaterialKind::SolidWood) {
+        Some(n) => t!("part-stock-glued-up", "material" => m.name.as_str(), "stock" => stock.name.as_str(), "boards" => n),
+        None => t!("part-stock-line", "material" => m.name.as_str(), "stock" => stock.name.as_str()),
+    })
 }
 
 /// Why the stock couldn't be matched, where it couldn't: the sentence behind the warning, which
