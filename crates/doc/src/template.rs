@@ -850,12 +850,17 @@ impl Parts<'_> {
         // 1/16" of play in front of a back that slides into cuts; a butted one is fitted to.
         let back_play = if c.back_joint.cut() { BACK_PLAY } else { 0.0 };
         let deep = if between { c.depth - inset - c.back_thickness - back_play } else { case_deep };
+        // A back butted in between is boxed in by the top and bottom as well, which run the full
+        // depth like the sides; a back in a rabbet or groove can't be, as its cut in a side would
+        // cross theirs.
+        let boxed_in = c.back && c.back_joint == BackJoint::Between;
+        let ends_deep = if boxed_in { case_deep } else { deep };
         let wood = self.wood;
         let left = self.board("Side", wood, DVec3::new(t, 0.0, 0.0), DVec3::Z, DVec3::Y, [c.height, case_deep, t]);
         let right = self.board("Side", wood, DVec3::new(c.width, 0.0, 0.0), DVec3::Z, DVec3::Y, [c.height, case_deep, t]);
         let inside = c.width - 2.0 * t;
-        let bottom = self.board("Bottom", wood, DVec3::new(t, 0.0, 0.0), DVec3::X, DVec3::Y, [inside, deep, t]);
-        let top = self.board("Top", wood, DVec3::new(t, 0.0, c.height - t), DVec3::X, DVec3::Y, [inside, deep, t]);
+        let bottom = self.board("Bottom", wood, DVec3::new(t, 0.0, 0.0), DVec3::X, DVec3::Y, [inside, ends_deep, t]);
+        let top = self.board("Top", wood, DVec3::new(t, 0.0, c.height - t), DVec3::X, DVec3::Y, [inside, ends_deep, t]);
         let mut across = vec![bottom, top];
         let spans = c.layout().map_err(|_| JoineryError::Size("The openings don't fit the height."))?;
         // Adjustable shelves: loose, 1/32" short of each side, each on four shelf pins.
@@ -872,8 +877,9 @@ impl Parts<'_> {
         }
         // Biscuits or loose tenons: as many as asked, else about one every `spacing`.
         let count = |wide: f64| if c.count > 0 { c.count } else { ((wide / c.spacing).round() as u32).max(1) };
-        for &part in &across {
-            let wide = deep;
+        for (k, &part) in across.iter().enumerate() {
+            // The top and bottom come first.
+            let wide = if k < 2 { ends_deep } else { deep };
             for side in [left, right] {
                 let thick = t;
                 match c.joints {
@@ -903,8 +909,10 @@ impl Parts<'_> {
         if c.back {
             let plywood = Some(self.plywood());
             if between {
-                // Between the sides, the full height; let into each side where it is cut for.
-                let back = self.board("Back", plywood, DVec3::new(t, deep + back_play, c.height), DVec3::X, -DVec3::Z, [inside, c.height, c.back_thickness]);
+                // Between the sides -- and butted, between the top and bottom too -- else the full
+                // height; let into each side where it is cut for.
+                let (z0, tall) = if boxed_in { (t, c.height - 2.0 * t) } else { (0.0, c.height) };
+                let back = self.board("Back", plywood, DVec3::new(t, deep + back_play, z0 + tall), DVec3::X, -DVec3::Z, [inside, tall, c.back_thickness]);
                 if c.back_joint.cut() {
                     let depth = if c.back_joint == BackJoint::Rabbet { t / 2.0 } else { t / 3.0 };
                     for into in [left, right] {
@@ -1443,7 +1451,7 @@ mod tests {
     }
 
     #[test]
-    fn a_cabinet_back_can_be_butted_in_between_the_sides() {
+    fn a_cabinet_back_can_be_butted_in_between_the_sides_top_and_bottom() {
         let mut doc = Document::default();
         let cabinet = Cabinet { back_joint: BackJoint::Between, back_inset: 0.25, ..Default::default() };
         let group = doc.add_template(&Template::Cabinet(cabinet), None).unwrap();
@@ -1454,9 +1462,9 @@ mod tests {
         let (side, back, top) = (part("Side"), part("Back"), part("Top"));
         doc.enter(group);
         assert_eq!(doc.part_size(side).unwrap()[1], 12.0, "the sides run the full depth");
-        assert_eq!(doc.part_size(back).unwrap()[..2], [36.0, 28.5], "the full height, between the sides");
+        assert_eq!(doc.part_size(back).unwrap()[..2], [34.5, 28.5], "between the sides, the top and the bottom");
         assert!(doc.joints_of(back).is_empty(), "nothing cut for it");
-        assert_eq!(doc.part_size(top).unwrap()[1], 12.0 - 0.25 - 0.25, "the top stops against it");
+        assert_eq!(doc.part_size(top).unwrap()[1], 12.0, "the top runs the full depth, as the sides do");
     }
 
     /// Where a back's rear face ends up: flush with the sides' back edges, or `back_inset` in,
