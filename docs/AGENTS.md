@@ -230,7 +230,11 @@ Ready-made assemblies, with only the sizes you change:
 - `table`: `width`, `depth`, `height`, `leg`, `apron`, `top`, `joints` (`MortiseAndTenon`,
   `PocketScrews`, `Dowels`).
 - `cabinet`: `width`, `height`, `depth`, `shelves`, `back` (true/false), `stock`, `adjustable`,
-  `joints` (`Dados`, `Biscuits`, `PocketScrews`, `Butt`), `fills` (each opening from the bottom:
+  `joints` (`Dados`, `Biscuits`, `LooseTenons`, `PocketScrews`, `Butt`), for biscuits and loose
+  tenons `count` (each joint; 0 spaces them out) or `spacing`, and `tenon` (a loose tenon size,
+  0-3 for 5x30, 6x40, 8x40, 10x50 mm; left out, one to suit the stock), `back_joint` (`Applied`,
+  `Between`, `Rabbet`, `Groove`), `back_thickness`, `back_inset` (a groove's or a butted
+  back's distance from the back edges), `fills` (each opening from the bottom:
   `Open`, `Drawer`, `Doors`, e.g. `["Drawer", "Doors"]`), `fronts` (`Overlay`, `Inset`), `doors`
   (`Slab`, `FrameAndPanel`), `pulls` (`Bar`, `Knob`, `None`), `drawer_joints` (`Dovetails`,
   `BoxJoints`, `Rabbets`), `hinge` (`Left`, `Right`).

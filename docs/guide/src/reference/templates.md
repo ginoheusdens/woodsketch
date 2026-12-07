@@ -23,7 +23,7 @@ be throwing away.
 
 ## The joints they offer
 
-- **Carcases** (a cabinet's case): **Dados and rabbets**, **Biscuits**, **Pocket screws**, **Butt joints**.
+- **Carcases** (a cabinet's case): **Dados and rabbets**, **Biscuits**, **Loose tenons (Domino)**, **Pocket screws**, **Butt joints**.
 - **Drawers** (the box's corners): **Dovetails**, **Box joints**, **Rabbets**.
 - **Frames** (a door, a face frame, a table's aprons): **Mortise and tenon**, **Pocket screws**, **Dowels**.
 

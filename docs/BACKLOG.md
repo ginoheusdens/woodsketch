@@ -21,7 +21,7 @@ new joint; a 21 is a milestone like the SketchUp reader; 40 and 100 are projects
 |---|---|---|---|
 | 1 | Build sheets and assembly | 16 | The Steps panel, now the derived sequence is in |
 | 2 | Joinery | 71 | Closes gaps in the core woodworking feature |
-| 3 | Templates | 134 | Fast wins on the built-in templates; the parametric ones are in |
+| 3 | Templates | 129 | Fast wins on the built-in templates; the parametric ones are in |
 | 4 | Drawers, doors and hardware | 84 | Rounds out cabinets |
 | 5 | Agent-ready | 10 | Nothing is packaged for Claude; and an import's bare edges don't survive |
 | 6 | Release polish | 38 | Both platforms signed; the rest is packaging and reach |
@@ -37,7 +37,7 @@ new joint; a 21 is a milestone like the SketchUp reader; 40 and 100 are projects
 | 16 | Rendering and performance | 79 | Shadows and the sun first; the rest is only pressing for very big models |
 | 17 | Export | 54 | More ways out (CNC, other apps) |
 | 18 | Later | 100 | Separate projects |
-| | **All** | **1419** | |
+| | **All** | **1414** | |
 
 ## 1. Build sheets and assembly
 Done: a page per part (size, stock, three dimensioned views, steps in shop order); assembly pages
@@ -109,21 +109,20 @@ attributes on import is deliberately not here: its formulas speak to its own att
 under the clean-room rule that is a research project on published documentation, not a feature.
 1. [3] Drill the rows of shelf-pin holes in the sides for adjustable shelves.
 2. [3] Drawer: notch the bottom's corners around the corner joints.
-3. [5] Choose the still-fixed sizes: 1/4" backs, bottoms and door panels; 3/4" fronts and
+3. [5] Choose the still-fixed sizes: drawer bottoms and door panels; 3/4" fronts and
    doors; 3/4" aprons; 1/2" drawer boxes.
-4. [5] Cabinet: back set in a rabbet, not applied over the back edges.
-5. [5] Drawer: an applied false front.
-6. [3] Face frame: mullions (upright dividers).
-7. [5] Table: set the tenon's size by hand (it follows the leg now).
-8. [5] Cabinet: a toe kick.
-9. [8] Cabinet: dividers.
-10. [8] Cabinet: a face frame.
-11. [8] Table: stretchers.
-12. [8] Table: a drawer.
-13. [13] A bookcase template.
-14. [13] A workbench template.
-15. [21] A bed template.
-16. [21] Change size keeps edits made inside the group by hand (it rebuilds from scratch now; the
+4. [5] Drawer: an applied false front.
+5. [3] Face frame: mullions (upright dividers).
+6. [5] Table: set the tenon's size by hand (it follows the leg now).
+7. [5] Cabinet: a toe kick.
+8. [8] Cabinet: dividers.
+9. [8] Cabinet: a face frame.
+10. [8] Table: stretchers.
+11. [8] Table: a drawer.
+12. [13] A bookcase template.
+13. [13] A workbench template.
+14. [21] A bed template.
+15. [21] Change size keeps edits made inside the group by hand (it rebuilds from scratch now; the
     button warns).
 
 ## 4. Drawers, doors and hardware

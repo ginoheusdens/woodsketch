@@ -2639,6 +2639,62 @@ fn the_sizes_panel_changes_a_components_own_numbers() {
     assert_ne!(now, group, "built again, so it is a new placement");
 }
 
+/// A cabinet joined with loose tenons, two to a joint, and its back let into a groove.
+#[test]
+fn a_cabinet_takes_dominos_and_a_grooved_back() {
+    use egui_kittest::kittest::Queryable;
+    let mut harness = app();
+    harness.get_by_label("Templates").click();
+    harness.run();
+    harness.get(egui_kittest::kittest::by().role(egui::accesskit::Role::ComboBox).value("Dados and rabbets")).click();
+    harness.run();
+    harness.get_by_label("Loose tenons (Domino)").click();
+    harness.run();
+    assert!(harness.query_by_label("Tenon size").is_some() && harness.query_by_label("Spacing").is_some(), "the loose tenons' own settings");
+    harness.get(egui_kittest::kittest::by().role(egui::accesskit::Role::ComboBox).value("Over the back edges")).click();
+    harness.run();
+    harness.get_by_label("Groove").click();
+    harness.run();
+    assert!(harness.query_by_label("Back inset").is_some());
+    harness.get_by_label("Add the cabinet").click();
+    harness.run();
+    let doc = harness.state().document();
+    let hardware = woodsketch_doc::cutlist::cut_list(doc.scene()).hardware(doc.scene());
+    assert!(hardware.iter().any(|(name, _)| name.contains("loose tenon")), "{hardware:?}");
+    let grooved = doc.scene().joints.iter().filter(|j| doc.scene().definition(j.cut).is_some_and(|d| d.name == "Back")).count();
+    assert_eq!(grooved, 2, "the back let into both sides");
+}
+
+/// A thickness picked from a drop-down in millimeters shows rounded (`~ 19.1 mm`), and it must still
+/// be the size picked, exactly, or the field can't be read and the Add button greys out.
+#[test]
+fn a_thickness_picked_in_millimeters_is_the_one_picked() {
+    use egui_kittest::kittest::{NodeT, Queryable};
+    woodsketch_doc::units::set_units(woodsketch_doc::units::Units::Millimeters);
+    let mut harness = app();
+    harness.state_mut().document_mut().set_units(woodsketch_doc::units::Units::Millimeters);
+    harness.run();
+    harness.get_by_label("Templates").click();
+    harness.run();
+    let y = harness.get_by_label("Back thickness").rect().center().y;
+    harness.get_all_by_role(egui::accesskit::Role::ComboBox).find(|n| (n.rect().center().y - y).abs() < 4.0).unwrap().click();
+    harness.run();
+    harness.get_by_label("~ 19.1 mm").click();
+    harness.run();
+    let add = harness.get_by_label("Add the cabinet");
+    let disabled = add.accesskit_node().is_disabled();
+    if !disabled {
+        add.click();
+        harness.run();
+    }
+    woodsketch_doc::units::set_units(woodsketch_doc::units::Units::Inches);
+    assert!(!disabled, "the cabinet can be added");
+    let doc = harness.state().document();
+    let list = woodsketch_doc::cutlist::cut_list(doc.scene());
+    let back = list.materials.iter().flat_map(|m| &m.parts).find(|p| p.names.iter().any(|n| n == "Back")).expect("a back");
+    assert_eq!(back.thickness, 0.75, "exactly 3/4\", not 19.1 mm");
+}
+
 /// In millimeters 3/4" shows as `~ 19.1 mm`, which `parse_length` can't read: left as shown,
 /// the field must still count as 3/4", or the Add button stays greyed out with nothing said.
 #[test]

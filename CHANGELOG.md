@@ -31,6 +31,10 @@ What's New shows the lead in the strong colour, GitHub shows it in bold.
   in the Templates panel lists the sizes the chosen wood comes in; typing your own still works.
 - **Templates and joints can be added when working in millimeters** - a size shown rounded, like
   `~ 19.1 mm` for 3/4", no longer leaves the Add or joint button greyed out with nothing said.
+- **A cabinet can be joined with loose tenons** - Domino-style, in a size to suit the stock or one
+  you pick, a number to each joint or one every so far apart; biscuits take the count too.
+- **A cabinet's back can sit between the sides, in a rabbet or in a groove** - set its thickness
+  and how far in from the back it stands; the top, bottom and shelves stop in front of it.
 - **The Claude Code plugin is a skill rather than a server** - it teaches Claude to drive
   woodsketch-cli directly, so there is nothing to launch and nothing to go wrong on a machine
   with no shell. The MCP server is unchanged: one line of configuration, or one click from the
