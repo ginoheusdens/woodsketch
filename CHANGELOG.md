@@ -34,6 +34,10 @@ What's New shows the lead in the strong colour, GitHub shows it in bold.
   in the Templates panel lists the sizes the chosen wood comes in; typing your own still works.
 - **A size shown rounded keeps its exact value** - a field left at `~ 19.1 mm` in the Templates
   or Joinery panel stays 3/4", so the part stays on its stock instead of becoming 19.1 mm.
+- **A cabinet can be joined with loose tenons** - Domino-style, in a size to suit the stock or one
+  you pick, a number to each joint or one every so far apart; biscuits take the count too.
+- **A cabinet's back can sit between the sides, in a rabbet or in a groove** - set its thickness
+  and how far in from the back it stands; the top, bottom and shelves stop in front of it.
 
 ## 0.2.15
 

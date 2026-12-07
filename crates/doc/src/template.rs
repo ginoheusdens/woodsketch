@@ -26,6 +26,8 @@ const STOCK: f64 = 0.75;
 const DRAWER_STOCK: f64 = 0.5;
 /// Backs and drawer bottoms: 1/4" plywood.
 const PANEL: f64 = 0.25;
+/// How far the top, bottom and shelves stop short of a back let into the sides.
+const BACK_PLAY: f64 = 1.0 / 16.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Template {
@@ -69,6 +71,70 @@ pub struct Cabinet {
     /// Which side a single door hinges on.
     #[serde(default)]
     pub hinge: HingeSide,
+    /// The loose tenon size (a `joinery::LOOSE_TENONS` index) for `CaseJoints::LooseTenons`;
+    /// `None` picks one for the stock.
+    #[serde(default)]
+    pub tenon: Option<usize>,
+    /// About how far apart biscuits or loose tenons go along each joint.
+    #[serde(default = "six_inches")]
+    pub spacing: f64,
+    /// How many biscuits or loose tenons go in each joint; 0 works it out from `spacing`.
+    #[serde(default)]
+    pub count: u32,
+    /// How the back is held: laid over the back edges, or let into a rabbet or a groove.
+    #[serde(default)]
+    pub back_joint: BackJoint,
+    /// The back's thickness.
+    #[serde(default = "quarter_inch")]
+    pub back_thickness: f64,
+    /// For a groove, or a back butted between the sides: how far in from the back edges it is.
+    #[serde(default = "three_eighths")]
+    pub back_inset: f64,
+}
+
+/// How a cabinet's back is held.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum BackJoint {
+    /// Laid over the back edges of the case, which is that much shallower.
+    #[default]
+    Applied,
+    /// Butted in between the sides, the full height, `back_inset` in from their back edges, with
+    /// nothing cut for it.
+    Between,
+    /// Let into a rabbet in the back edges, flush with them.
+    Rabbet,
+    /// Let into a groove set in from the back edges.
+    Groove,
+}
+
+impl BackJoint {
+    /// How far in from the back edges a back held this way stands, given the inset asked for.
+    pub fn inset(self, asked: f64) -> f64 {
+        match self {
+            Self::Groove | Self::Between => asked,
+            Self::Applied | Self::Rabbet => 0.0,
+        }
+    }
+
+    /// Whether the back stands between the sides (so they keep the case's full depth).
+    pub fn between_the_sides(self) -> bool {
+        self != Self::Applied
+    }
+
+    /// Whether the sides are cut for it.
+    pub fn cut(self) -> bool {
+        matches!(self, Self::Rabbet | Self::Groove)
+    }
+
+    pub const ALL: [Self; 4] = [Self::Applied, Self::Between, Self::Rabbet, Self::Groove];
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Applied => "Over the back edges",
+            Self::Between => "Between the sides (butt)",
+            Self::Rabbet => "Rabbet",
+            Self::Groove => "Groove",
+        }
+    }
 }
 
 /// Which side a door hinges on, seen from the front.
@@ -91,6 +157,18 @@ impl HingeSide {
 
 fn three_quarters() -> f64 {
     STOCK
+}
+
+fn quarter_inch() -> f64 {
+    PANEL
+}
+
+fn three_eighths() -> f64 {
+    0.375
+}
+
+fn six_inches() -> f64 {
+    6.0
 }
 
 fn half() -> f64 {
@@ -274,6 +352,8 @@ pub enum CaseJoints {
     /// Shelves in dados; the top and bottom in rabbets.
     Dados,
     Biscuits,
+    /// Domino-style loose tenons.
+    LooseTenons,
     PocketScrews,
     Butt,
 }
@@ -294,11 +374,12 @@ pub enum FrameJoints {
 }
 
 impl CaseJoints {
-    pub const ALL: [Self; 4] = [Self::Dados, Self::Biscuits, Self::PocketScrews, Self::Butt];
+    pub const ALL: [Self; 5] = [Self::Dados, Self::Biscuits, Self::LooseTenons, Self::PocketScrews, Self::Butt];
     pub fn name(self) -> &'static str {
         match self {
             Self::Dados => "Dados and rabbets",
             Self::Biscuits => "Biscuits",
+            Self::LooseTenons => "Loose tenons (Domino)",
             Self::PocketScrews => "Pocket screws",
             Self::Butt => "Butt joints",
         }
@@ -344,6 +425,12 @@ impl Default for Cabinet {
             stock: STOCK,
             adjustable: false,
             hinge: HingeSide::Left,
+            tenon: None,
+            spacing: 6.0,
+            count: 0,
+            back_joint: BackJoint::Applied,
+            back_thickness: PANEL,
+            back_inset: 0.375,
         }
     }
 }
@@ -420,6 +507,24 @@ impl Template {
                 let room = c.height - 2.0 * c.stock - f64::from(c.shelves) * c.stock;
                 if room <= f64::from(c.shelves + 1) {
                     return Err("Too many shelves for the height.".into());
+                }
+                if matches!(c.joints, CaseJoints::Biscuits | CaseJoints::LooseTenons) && c.count == 0 && c.spacing < 1.0 {
+                    return Err(small("spacing", 1.0));
+                }
+                if c.back {
+                    if !(0.125..=c.stock).contains(&c.back_thickness) {
+                        return Err("The back must be 1/8\" thick, up to the stock.".into());
+                    }
+                    let inset = c.back_joint.inset(c.back_inset);
+                    if c.back_joint == BackJoint::Groove && c.back_inset < 0.125 {
+                        return Err("The groove must be at least 1/8\" in from the back.".into());
+                    }
+                    if c.back_inset < 0.0 {
+                        return Err("The back can't stand out behind the case.".into());
+                    }
+                    if c.depth - inset - c.back_thickness <= 2.0 {
+                        return Err("The back is set too far in for the depth.".into());
+                    }
                 }
             }
             Self::Door(d) => {
@@ -666,35 +771,54 @@ impl Parts<'_> {
 
     fn cabinet(&mut self, c: Cabinet) -> Result<(), JoineryError> {
         let t = c.stock;
-        let deep = if c.back { c.depth - PANEL } else { c.depth };
+        // An applied back lies over the back edges, so the case is shallower by it. One let into a
+        // rabbet or groove runs the full height in the sides, which keep the full depth, and the
+        // top, bottom and shelves stop 1/16" in front of it -- so the back slides in, and its cut
+        // in a side never meets theirs.
+        let between = c.back && c.back_joint.between_the_sides();
+        let inset = c.back_joint.inset(c.back_inset);
+        let case_deep = if c.back && !between { c.depth - c.back_thickness } else { c.depth };
+        // 1/16" of play in front of a back that slides into cuts; a butted one is fitted to.
+        let back_play = if c.back_joint.cut() { BACK_PLAY } else { 0.0 };
+        let deep = if between { c.depth - inset - c.back_thickness - back_play } else { case_deep };
         let wood = self.wood;
-        let left = self.board("Side", wood, DVec3::new(t, 0.0, 0.0), DVec3::Z, DVec3::Y, [c.height, deep, t]);
-        let right = self.board("Side", wood, DVec3::new(c.width, 0.0, 0.0), DVec3::Z, DVec3::Y, [c.height, deep, t]);
+        let left = self.board("Side", wood, DVec3::new(t, 0.0, 0.0), DVec3::Z, DVec3::Y, [c.height, case_deep, t]);
+        let right = self.board("Side", wood, DVec3::new(c.width, 0.0, 0.0), DVec3::Z, DVec3::Y, [c.height, case_deep, t]);
         let inside = c.width - 2.0 * t;
-        let mut across = vec![
-            self.board("Bottom", wood, DVec3::new(t, 0.0, 0.0), DVec3::X, DVec3::Y, [inside, deep, t]),
-            self.board("Top", wood, DVec3::new(t, 0.0, c.height - t), DVec3::X, DVec3::Y, [inside, deep, t]),
-        ];
+        let bottom = self.board("Bottom", wood, DVec3::new(t, 0.0, 0.0), DVec3::X, DVec3::Y, [inside, deep, t]);
+        let top = self.board("Top", wood, DVec3::new(t, 0.0, c.height - t), DVec3::X, DVec3::Y, [inside, deep, t]);
+        let mut across = vec![bottom, top];
         let n = f64::from(c.shelves);
         let gap = (c.height - 2.0 * t - n * t) / (n + 1.0);
         // Adjustable shelves: loose, 1/32" short of each side, each on four shelf pins.
-        let play = 1.0 / 32.0;
+        let shelf_play = 1.0 / 32.0;
         let mut loose = Vec::new();
         for i in 0..c.shelves {
             let z = t + gap * f64::from(i + 1) + t * f64::from(i);
             if c.adjustable {
-                self.board("Shelf", wood, DVec3::new(t + play, 0.0, z), DVec3::X, DVec3::Y, [inside - 2.0 * play, deep, t]);
+                self.board("Shelf", wood, DVec3::new(t + shelf_play, 0.0, z), DVec3::X, DVec3::Y, [inside - 2.0 * shelf_play, deep, t]);
                 loose.push(z);
             } else {
                 across.push(self.board("Shelf", wood, DVec3::new(t, 0.0, z), DVec3::X, DVec3::Y, [inside, deep, t]));
             }
         }
+        // Biscuits or loose tenons: as many as asked, else about one every `spacing`.
+        let count = |wide: f64| if c.count > 0 { c.count } else { ((wide / c.spacing).round() as u32).max(1) };
         for &part in &across {
+            let wide = deep;
             for side in [left, right] {
-                let (thick, wide) = (t, deep);
+                let thick = t;
                 match c.joints {
                     CaseJoints::Dados => self.doc.let_in(part, side, t / 3.0).map(|_| ())?,
-                    CaseJoints::Biscuits => self.doc.slots(part, side, &Slots::biscuits(Slots::suggested_biscuit(thick, wide), wide))?,
+                    CaseJoints::Biscuits => {
+                        let slots = Slots { count: count(wide), ..Slots::biscuits(Slots::suggested_biscuit(thick, wide), wide) };
+                        self.doc.slots(part, side, &slots)?;
+                    }
+                    CaseJoints::LooseTenons => {
+                        let size = c.tenon.unwrap_or_else(|| Slots::suggested_loose_tenon(thick));
+                        let slots = Slots { count: count(wide), ..Slots::loose_tenons(size, wide) };
+                        self.doc.slots(part, side, &slots)?;
+                    }
                     CaseJoints::PocketScrews => self.doc.pocket_screws(part, side, pocket_count(wide), pocket_screw_for(thick))?,
                     CaseJoints::Butt => {}
                 }
@@ -710,7 +834,18 @@ impl Parts<'_> {
         }
         if c.back {
             let plywood = Some(self.plywood());
-            self.board("Back", plywood, DVec3::new(0.0, deep, c.height), DVec3::X, -DVec3::Z, [c.width, c.height, PANEL]);
+            if between {
+                // Between the sides, the full height; let into each side where it is cut for.
+                let back = self.board("Back", plywood, DVec3::new(t, deep + back_play, c.height), DVec3::X, -DVec3::Z, [inside, c.height, c.back_thickness]);
+                if c.back_joint.cut() {
+                    let depth = if c.back_joint == BackJoint::Rabbet { t / 2.0 } else { t / 3.0 };
+                    for into in [left, right] {
+                        self.doc.let_in(back, into, depth)?;
+                    }
+                }
+            } else {
+                self.board("Back", plywood, DVec3::new(0.0, case_deep, c.height), DVec3::X, -DVec3::Z, [c.width, c.height, c.back_thickness]);
+            }
         }
         self.openings(&c, deep)?;
         Ok(())
@@ -1199,6 +1334,102 @@ mod tests {
         doc.enter(group);
         assert_eq!(doc.part_size(shelf).unwrap()[0], 29.0);
         assert!(!doc.joint_list(shelf).is_empty());
+    }
+
+    #[test]
+    fn a_cabinet_back_can_be_let_into_a_rabbet_or_a_groove() {
+        let cases = [
+            (BackJoint::Groove, CaseJoints::Butt),
+            (BackJoint::Rabbet, CaseJoints::Butt),
+            (BackJoint::Groove, CaseJoints::Dados),
+            (BackJoint::Rabbet, CaseJoints::Dados),
+            (BackJoint::Groove, CaseJoints::LooseTenons),
+            (BackJoint::Rabbet, CaseJoints::Biscuits),
+            (BackJoint::Groove, CaseJoints::PocketScrews),
+        ];
+        for (back_joint, joints) in cases {
+            let mut doc = Document::default();
+            let cabinet = Cabinet { back_joint, joints, back_thickness: 0.5, back_inset: 0.5, ..Default::default() };
+            let group = doc.add_template(&Template::Cabinet(cabinet), None).unwrap_or_else(|e| panic!("{back_joint:?}: {e}"));
+            assert_eq!(all_closed(&doc, group), 7, "{back_joint:?}: two sides, top, bottom, two shelves, back");
+            let part = |name: &str| {
+                doc.scene().container(&[group]).unwrap().instances().find(|(_, i)| doc.scene().definition(i.definition).unwrap().name == name).unwrap().0
+            };
+            let (side, back, shelf, top) = (part("Side"), part("Back"), part("Shelf"), part("Top"));
+            doc.enter(group);
+            assert_eq!(doc.part_size(side).unwrap()[1], 12.0, "{back_joint:?}: the sides run the full depth");
+            assert_eq!(doc.joints_of(back).len(), 2, "{back_joint:?}: let into both sides");
+            let inset = if back_joint == BackJoint::Groove { 0.5 } else { 0.0 };
+            assert_eq!(doc.part_size(shelf).unwrap()[1], 12.0 - inset - 0.5 - BACK_PLAY, "{back_joint:?}: shelves stop 1/16\" short of the back");
+            assert_eq!(doc.part_size(top).unwrap()[1], 12.0 - inset - 0.5 - BACK_PLAY, "{back_joint:?}: so do the top and bottom");
+            assert_eq!(doc.part_size(back).unwrap()[2], 0.5, "{back_joint:?}: as thick as asked");
+            doc.exit();
+        }
+    }
+
+    #[test]
+    fn a_cabinet_back_can_be_butted_in_between_the_sides() {
+        let mut doc = Document::default();
+        let cabinet = Cabinet { back_joint: BackJoint::Between, back_inset: 0.25, ..Default::default() };
+        let group = doc.add_template(&Template::Cabinet(cabinet), None).unwrap();
+        assert_eq!(all_closed(&doc, group), 7, "two sides, top, bottom, two shelves, back");
+        let part = |name: &str| {
+            doc.scene().container(&[group]).unwrap().instances().find(|(_, i)| doc.scene().definition(i.definition).unwrap().name == name).unwrap().0
+        };
+        let (side, back, top) = (part("Side"), part("Back"), part("Top"));
+        doc.enter(group);
+        assert_eq!(doc.part_size(side).unwrap()[1], 12.0, "the sides run the full depth");
+        assert_eq!(doc.part_size(back).unwrap()[..2], [36.0, 28.5], "the full height, between the sides");
+        assert!(doc.joints_of(back).is_empty(), "nothing cut for it");
+        assert_eq!(doc.part_size(top).unwrap()[1], 12.0 - 0.25 - 0.25, "the top stops against it");
+    }
+
+    /// Where a back's rear face ends up: flush with the sides' back edges, or `back_inset` in,
+    /// for every way it can be held -- in millimeters, as it was found off by 1/32".
+    #[test]
+    fn a_cabinet_back_lands_where_its_inset_says() {
+        let mm = 1.0 / 25.4;
+        let rear = |doc: &Document, group: InstanceId, name: &str| {
+            let (_, i) =
+                doc.scene().container(&[group]).unwrap().instances().find(|(_, i)| doc.scene().definition(i.definition).unwrap().name == name).unwrap();
+            let (lo, hi) = doc.scene().definition(i.definition).unwrap().container.model.bounds().unwrap();
+            [lo, hi].map(|p| i.transform.transform_point3(p).y).into_iter().fold(f64::NEG_INFINITY, f64::max)
+        };
+        for back_joint in [BackJoint::Between, BackJoint::Rabbet, BackJoint::Groove] {
+            for (inset, adjustable) in [(0.0, false), (10.0 * mm, true)] {
+                let mut doc = Document::default();
+                let c = Cabinet {
+                    width: 600.0 * mm,
+                    height: 800.0 * mm,
+                    depth: 600.0 * mm,
+                    stock: 18.0 * mm,
+                    back_joint,
+                    back_thickness: 18.0 * mm,
+                    back_inset: inset.max(if back_joint == BackJoint::Groove { 10.0 * mm } else { 0.0 }),
+                    adjustable,
+                    ..Default::default()
+                };
+                let group = doc.add_template(&Template::Cabinet(c), None).unwrap();
+                let behind = c.depth - back_joint.inset(c.back_inset);
+                assert!((rear(&doc, group, "Back") - behind).abs() < 1e-9, "{back_joint:?} inset {}: {}", c.back_inset / mm, rear(&doc, group, "Back") / mm);
+                assert!((rear(&doc, group, "Side") - c.depth).abs() < 1e-9);
+            }
+        }
+    }
+
+    #[test]
+    fn loose_tenons_go_in_as_many_as_asked_or_one_every_spacing() {
+        let mut doc = Document::default();
+        let cabinet = Cabinet { joints: CaseJoints::LooseTenons, shelves: 0, depth: 12.0, back: false, ..Default::default() };
+        doc.add_template(&Template::Cabinet(Cabinet { spacing: 4.0, ..cabinet }), None).unwrap();
+        let list = crate::cutlist::cut_list(doc.scene());
+        let tenons: u32 = list.hardware(doc.scene()).iter().filter(|(name, _)| name.contains("loose tenon")).map(|(_, n)| *n).sum();
+        assert_eq!(tenons, 4 * 3, "top and bottom into two sides, one every 4\" of 12\"");
+        let mut doc = Document::default();
+        doc.add_template(&Template::Cabinet(Cabinet { count: 2, ..cabinet }), None).unwrap();
+        let list = crate::cutlist::cut_list(doc.scene());
+        let tenons: u32 = list.hardware(doc.scene()).iter().filter(|(name, _)| name.contains("loose tenon")).map(|(_, n)| *n).sum();
+        assert_eq!(tenons, 4 * 2, "two in each joint");
     }
 
     /// A cabinet with a drawer in the bottom opening and doors in the next, each style.

@@ -2,8 +2,9 @@
 //! sizes, or change the sizes of one that's selected.
 
 use eframe::egui;
+use woodsketch_doc::joinery::LOOSE_TENONS;
 use woodsketch_doc::library::LIBRARY;
-use woodsketch_doc::template::{CaseJoints, DoorStyle, DrawerJoints, Fill, FrameJoints, Fronts, HingeSide, Made, Pulls, Template};
+use woodsketch_doc::template::{BackJoint, CaseJoints, DoorStyle, DrawerJoints, Fill, FrameJoints, Fronts, HingeSide, Made, Pulls, Template};
 use woodsketch_doc::units::{format_length, parse_shown};
 use woodsketch_i18n::t;
 
@@ -40,7 +41,7 @@ pub fn new(ui: &mut egui::Ui, doc: &mut Document, tools: &mut woodsketch_tools::
         });
         ui.end_row();
     });
-    let valid = sizes(ui, "new", &mut draft.template, &thicknesses(doc, &draft.wood));
+    let valid = sizes(ui, "new", &mut draft.template, &thicknesses(doc, &draft.wood), &thicknesses(doc, "Plywood"));
     let check = draft.template.check();
     if let Err(why) = &check
         && valid
@@ -84,7 +85,7 @@ pub fn change(ui: &mut egui::Ui, doc: &mut Document, instance: InstanceId, made:
         ui.end_row();
     });
     ui.data_mut(|d| d.insert_temp(wood_id, wood.clone()));
-    let valid = sizes(ui, &format!("{instance:?}"), &mut template, &thicknesses(doc, &wood));
+    let valid = sizes(ui, &format!("{instance:?}"), &mut template, &thicknesses(doc, &wood), &thicknesses(doc, "Plywood"));
     let check = template.check();
     if let Err(why) = &check
         && valid
@@ -138,15 +139,20 @@ fn thicknesses(doc: &Document, name: &str) -> Vec<f64> {
 }
 
 /// The template's sizes and joints; `false` while a size doesn't read as one. `thicknesses` are
-/// the wood's standard ones, offered beside each Stock field.
-fn sizes(ui: &mut egui::Ui, key: &str, template: &mut Template, thicknesses: &[f64]) -> bool {
+/// the wood's standard ones, offered beside each Stock field, and `panels` the plywood's, beside
+/// a cabinet's back.
+fn sizes(ui: &mut egui::Ui, key: &str, template: &mut Template, thicknesses: &[f64], panels: &[f64]) -> bool {
     let mut valid = true;
     // Each template keeps its own typed text, so switching from Cabinet to Drawer doesn't carry a
     // cabinet's width over.
     let key = &format!("{key} {}", template.name());
     egui::Grid::new(("template_sizes", key, template.name())).num_columns(2).spacing([8.0, 4.0]).show(ui, |ui| {
         let mut length = |ui: &mut egui::Ui, salt: &str, label: &str, value: &mut f64| {
-            let offered = if salt == "Stock" { thicknesses } else { &[] };
+            let offered = match salt {
+                "Stock" => thicknesses,
+                "Back thickness" => panels,
+                _ => &[],
+            };
             valid &= length_field(ui, (key, salt), label, value, offered);
         };
         match template {
@@ -163,10 +169,32 @@ fn sizes(ui: &mut egui::Ui, key: &str, template: &mut Template, thicknesses: &[f
                     ui.checkbox(&mut c.adjustable, t!("template-adjustable"));
                     ui.end_row();
                 }
+                pick(ui, "Joints", &t!("template-joints"), &mut c.joints, &CaseJoints::ALL, |j| j.name());
+                if c.joints == CaseJoints::LooseTenons {
+                    tenon_size(ui, key, &mut c.tenon);
+                }
+                if matches!(c.joints, CaseJoints::Biscuits | CaseJoints::LooseTenons) {
+                    ui.label(t!("template-count")).on_hover_text(t!("template-count-hint"));
+                    ui.add(
+                        egui::DragValue::new(&mut c.count)
+                            .range(0..=20)
+                            .custom_formatter(|n, _| if n == 0.0 { t!("template-count-auto") } else { format!("{n}") }),
+                    );
+                    ui.end_row();
+                    if c.count == 0 {
+                        length(ui, "Spacing", &t!("template-spacing"), &mut c.spacing);
+                    }
+                }
                 ui.label(t!("template-back"));
                 ui.checkbox(&mut c.back, t!("template-back-ply"));
                 ui.end_row();
-                pick(ui, "Joints", &t!("template-joints"), &mut c.joints, &CaseJoints::ALL, |j| j.name());
+                if c.back {
+                    pick(ui, "Back joint", &t!("template-back-joint"), &mut c.back_joint, &BackJoint::ALL, |j| j.name());
+                    length(ui, "Back thickness", &t!("template-back-thickness"), &mut c.back_thickness);
+                    if matches!(c.back_joint, BackJoint::Groove | BackJoint::Between) {
+                        length(ui, "Back inset", &t!("template-back-inset"), &mut c.back_inset);
+                    }
+                }
                 // Each opening, top first as you see them: open, a drawer, or doors.
                 let n = c.shelves as usize;
                 for k in (0..=n.min(c.fills.len() - 1)).rev() {
@@ -279,7 +307,8 @@ fn length_field(ui: &mut egui::Ui, key: (&str, &str), label: &str, value: &mut f
         *value = size;
         text = format_length(size);
     }
-    let parsed = parse_shown(&text, *value).ok().filter(|v| *v > 0.0);
+    // A back's inset may be none at all (flush with the back edges); every other size is more.
+    let parsed = parse_shown(&text, *value).ok().filter(|v| *v > 0.0 || (key.1 == "Back inset" && *v == 0.0));
     if let Some(v) = parsed {
         *value = v;
     }
@@ -288,6 +317,23 @@ fn length_field(ui: &mut egui::Ui, key: (&str, &str), label: &str, value: &mut f
     }
     ui.data_mut(|d| d.insert_temp(id, text));
     parsed.is_some()
+}
+
+/// The loose tenon size for a cabinet's joints: one picked for the stock, or a size of its own.
+fn tenon_size(ui: &mut egui::Ui, key: &str, tenon: &mut Option<usize>) {
+    let name = |i: usize| {
+        let (t, w, l) = LOOSE_TENONS[i];
+        format!("{t} x {w} x {l} mm")
+    };
+    ui.label(t!("template-tenon"));
+    let shown = tenon.map_or_else(|| t!("template-tenon-auto"), name);
+    egui::ComboBox::from_id_salt(("template_tenon", key)).selected_text(shown).show_ui(ui, |ui| {
+        ui.selectable_value(tenon, None, t!("template-tenon-auto"));
+        for i in 0..LOOSE_TENONS.len() {
+            ui.selectable_value(tenon, Some(i), name(i));
+        }
+    });
+    ui.end_row();
 }
 
 fn pick<T: Copy + PartialEq>(ui: &mut egui::Ui, salt: &str, label: &str, value: &mut T, all: &[T], name: impl Fn(T) -> &'static str) {
