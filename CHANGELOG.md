@@ -36,6 +36,8 @@ What's New shows the lead in the strong colour, GitHub shows it in bold.
   or Joinery panel stays 3/4", so the part stays on its stock instead of becoming 19.1 mm.
 - **A cabinet can be joined with loose tenons** - Domino-style, in a size to suit the stock or one
   you pick, a number to each joint or one every so far apart; biscuits take the count too.
+- **A drawer box's corners can take loose tenons** - Domino-style, sized to the box's stock, one
+  for every 6" of height; in a drawer of its own or in a cabinet's.
 - **A cabinet's back can sit between the sides, in a rabbet or in a groove** - set its thickness
   and how far in from the back it stands; the top, bottom and shelves stop in front of it.
 - **Tab or Enter moves on to the next size, selected** - a size field selects what is in it as it
