@@ -30,9 +30,12 @@ impl SelectTool {
         let view = doc.view();
         let hit = pick_entity(view.model(), screen, cursor);
         let Some(entity) = hit.and_then(|e| view.resolve(e)) else {
-            // Clicking empty space, or geometry outside the group being edited, closes it
-            // (SketchUp). At the top level it just clears the selection.
-            if !doc.path().is_empty() && mods == Modifiers::default() {
+            // Empty space closes the group being edited when the click is outside the dashed
+            // box round it (SketchUp), or a double-click anywhere. A single click inside the box
+            // only clears the selection, since that is how you deselect while working in it. At
+            // the top level it clears the selection.
+            let outside = crate::outside_open_box(doc, screen, cursor);
+            if !doc.path().is_empty() && mods == Modifiers::default() && (outside || count >= 2) {
                 doc.exit();
                 doc.selection_mut().clear();
             } else {
