@@ -25,6 +25,8 @@ What's New shows the lead in the strong colour, GitHub shows it in bold.
   being drawn, typing one number sets the other (`240`, not `800,240`); `800 x 240` works too.
 - **Arrow keys pick the plane a sheet is drawn in** - after the first corner, Right stands it
   square to red, Left square to green and Up lays it flat; the same arrow again goes back.
+- **Move says beside the pointer whether it moves or copies** - "Move", "+ Copy" or "Paste"
+  follows the cursor, so a tap of Ctrl shows where you are looking rather than in the status bar.
 
 ## 0.2.15
 

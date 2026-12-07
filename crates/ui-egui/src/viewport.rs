@@ -184,7 +184,12 @@ impl Viewport {
         if let (Some(note), Some(pointer)) = (overlay.cursor_note, ui.input(|i| i.pointer.hover_pos()))
             && rect.contains(pointer)
         {
-            painter.text(pointer + egui::vec2(14.0, -14.0), egui::Align2::LEFT_BOTTOM, note, egui::FontId::proportional(12.0), gray(&painter, 40));
+            // In a small frame of its own, so it reads against whatever is drawn under it.
+            let galley = painter.layout_no_wrap(note, egui::FontId::proportional(12.0), gray(&painter, 30));
+            let at = pointer + egui::vec2(16.0, -16.0 - galley.size().y);
+            let frame = egui::Rect::from_min_size(at, galley.size()).expand2(egui::vec2(5.0, 2.0));
+            painter.rect(frame, 3.0, paper(&painter, 235), egui::Stroke::new(1.0, gray(&painter, 150)), egui::StrokeKind::Outside);
+            painter.galley(at, galley, gray(&painter, 30));
         }
     }
 
