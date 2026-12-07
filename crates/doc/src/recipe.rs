@@ -1520,8 +1520,24 @@ fn template(kind: &str, sizes: &serde_json::Map<String, serde_json::Value>, mm: 
                 let worked_out = crate::expr::eval(text, false, values).map_err(|said| format!("{variant}'s {key} is {said}"))?;
                 serde_json::json!(worked_out.max(0.0).round() as u64)
             }
-            (serde_json::Value::Array(given), serde_json::Value::Array(default)) if given.len() < default.len() => {
-                serde_json::Value::Array(given.iter().chain(&default[given.len()..]).cloned().collect())
+            (serde_json::Value::Array(given), serde_json::Value::Array(default)) => {
+                // A list of lengths (a cabinet's opening heights) is in the recipe's units and
+                // may be arithmetic, as a single length is.
+                let lengths = default.first().is_some_and(serde_json::Value::is_f64);
+                let mut list = Vec::with_capacity(default.len().max(given.len()));
+                for item in given {
+                    list.push(match item {
+                        serde_json::Value::Number(n) if lengths && mm => serde_json::json!(n.as_f64().unwrap_or(0.0) / 25.4),
+                        serde_json::Value::String(text) if lengths => {
+                            let worked_out = parse_length(text).map_err(|e| e.to_string()).or_else(|_| crate::expr::eval(text, mm, values));
+                            serde_json::json!(worked_out.map_err(|said| format!("{variant}'s {key} is {said}"))?)
+                        }
+                        other => other.clone(),
+                    });
+                }
+                // A short list keeps the defaults for the rest.
+                list.extend(default.iter().skip(given.len()).cloned());
+                serde_json::Value::Array(list)
             }
             (other, _) => other.clone(),
         };
@@ -2277,6 +2293,24 @@ mod tests {
         assert!((wide - 30.0).abs() < 1e-9, "30\" wide: {wide}");
         assert!(summary.contains("Panel x1 (25 1/2\" x 19 1/2\" x 1/4\")"), "the cut list says the long way first: {summary}");
         assert!(summary.contains("Stile x2 (24\" x 2 1/4\" x 3/4\")"), "the stiles stay put: {summary}");
+    }
+
+    #[test]
+    fn a_cabinets_opening_heights_are_in_the_recipes_units() {
+        let recipe = parse(
+            r#"{
+            "units": "mm",
+            "templates": [{ "kind": "cabinet", "name": "Chest",
+                            "sizes": { "height": 914.4, "shelves": 2, "fills": ["Drawer", "Drawer", "Drawer"],
+                                       "heights": [127, "8in"], "no_shelf": [true, true] } }]
+        }"#,
+        )
+        .unwrap();
+        let doc = build(&recipe).unwrap_or_else(|e| panic!("{e:?}"));
+        let (chest, _) = doc.container().instances().next().unwrap();
+        let Some(crate::template::Made { template: Template::Cabinet(c), .. }) = doc.template_of(chest) else { panic!("a cabinet") };
+        assert!((c.heights[0] - 5.0).abs() < 1e-9 && (c.heights[1] - 8.0).abs() < 1e-9 && c.heights[2] == 0.0, "{:?}", &c.heights[..3]);
+        assert_eq!(&c.no_shelf[..3], [true, true, false]);
     }
 
     #[test]

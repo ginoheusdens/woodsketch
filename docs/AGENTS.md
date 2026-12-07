@@ -235,7 +235,9 @@ Ready-made assemblies, with only the sizes you change:
   0-3 for 5x30, 6x40, 8x40, 10x50 mm; left out, one to suit the stock), `back_joint` (`Applied`,
   `Between`, `Rabbet`, `Groove`), `back_thickness`, `back_inset` (a groove's or a butted
   back's distance from the back edges), `fills` (each opening from the bottom:
-  `Open`, `Drawer`, `Doors`, e.g. `["Drawer", "Doors"]`), `fronts` (`Overlay`, `Inset`), `doors`
+  `Open`, `Drawer`, `Doors`, e.g. `["Drawer", "Doors"]`), `heights` (each opening's height from the bottom; 0 or left out
+  shares what is left), `no_shelf` (each division from the bottom: `true` for no shelf there, as between
+  stacked drawers; `shelves` is the number of divisions), `fronts` (`Overlay`, `Inset`), `doors`
   (`Slab`, `FrameAndPanel`), `pulls` (`Bar`, `Knob`, `None`), `drawer_joints` (`Dovetails`,
   `BoxJoints`, `Rabbets`, `LooseTenons`), `hinge` (`Left`, `Right`).
 - `door`: `width`, `height`, `style` (`FrameAndPanel`, `Slab`), `stile`, `rail`, `panel`
