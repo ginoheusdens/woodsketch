@@ -364,6 +364,8 @@ pub enum DrawerJoints {
     Dovetails,
     BoxJoints,
     Rabbets,
+    /// Domino-style loose tenons across each butted corner.
+    LooseTenons,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -387,12 +389,13 @@ impl CaseJoints {
 }
 
 impl DrawerJoints {
-    pub const ALL: [Self; 3] = [Self::Dovetails, Self::BoxJoints, Self::Rabbets];
+    pub const ALL: [Self; 4] = [Self::Dovetails, Self::BoxJoints, Self::Rabbets, Self::LooseTenons];
     pub fn name(self) -> &'static str {
         match self {
             Self::Dovetails => "Dovetails",
             Self::BoxJoints => "Box joints",
             Self::Rabbets => "Rabbets",
+            Self::LooseTenons => "Loose tenons (Domino)",
         }
     }
 }
@@ -1075,6 +1078,11 @@ impl Parts<'_> {
                         self.doc.box_joint(side, end, finger)?;
                     }
                     DrawerJoints::Rabbets => self.doc.let_in(side, end, t / 2.0).map(|_| ())?,
+                    // One a size to suit the stock for every 6" of height, at least one.
+                    DrawerJoints::LooseTenons => {
+                        let slots = Slots::loose_tenons(Slots::suggested_loose_tenon(t), d.height);
+                        self.doc.slots(side, end, &slots)?;
+                    }
                 }
             }
         }
@@ -1415,6 +1423,15 @@ mod tests {
                 assert!((rear(&doc, group, "Side") - c.depth).abs() < 1e-9);
             }
         }
+    }
+
+    #[test]
+    fn a_drawer_box_can_be_joined_with_loose_tenons() {
+        let mut doc = Document::default();
+        let group = doc.add_template(&Template::Drawer(Drawer { joints: DrawerJoints::LooseTenons, height: 8.0, ..Default::default() }), None).unwrap();
+        assert_eq!(all_closed(&doc, group), 5, "front, back, two sides and the bottom");
+        let hardware = crate::cutlist::cut_list(doc.scene()).hardware(doc.scene());
+        assert_eq!(hardware, [("5 x 19 x 30 mm loose tenon".to_owned(), 4)], "1/2\" stock takes 5 mm tenons, one at each corner of an 8\" box");
     }
 
     #[test]
