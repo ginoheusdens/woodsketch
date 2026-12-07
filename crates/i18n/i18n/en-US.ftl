@@ -1154,7 +1154,7 @@ tool-board-no-material = Board: add a wood material (Materials panel, +) to draw
 tool-board-lumber-start = { $stock }: click where the board starts. Type 2x4x96, or 3,6 1/2 for a custom size. Ctrl stands it on edge.
 tool-board-sheet-start = { $stock }: click a corner of the board.
 tool-board-lumber-end = Click where it ends, or type the length. Arrows lock an axis. W mirrors the board.
-tool-board-sheet-end = Click the opposite corner, or type length,width. W mirrors the board.
+tool-board-sheet-end = Click the opposite corner, or type length,width (or just the size still marked ~). Arrows pick the plane: Right square to red, Left to green, Up flat. W mirrors the board.
 tool-board-add-material = Add a wood material first (Materials panel, +), then pick its stock in the Board panel.
 tool-board-length-first = Pick a length first: move away from the start.
 tool-board-no-size = That board has no size.
@@ -1162,7 +1162,7 @@ tool-board-pick-stock = Pick stock in the Board panel first.
 tool-board-click-start = Click where the board starts, then type its length (or type 2x4x96).
 tool-board-length-positive = The length must be greater than zero.
 tool-board-show-direction = Move the mouse the way the board should run, then type its length.
-tool-board-length-width = Type length and width, like 30,11 1/4
+tool-board-length-width = Type length and width, like 30,11 1/4 or 30 x 11 1/4
 tool-board-no-thickness = That size has no thickness or width.
 tool-board-pick-sheet = Pick a sheet or solid-wood material in the Board panel first.
 
