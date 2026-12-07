@@ -259,6 +259,106 @@ impl Scene {
     }
 }
 
+/// Why a part's size couldn't be changed ([`crate::Document::set_part_size`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ResizeError {
+    /// Not a single part (an assembly of others), or nothing selected.
+    NotAPart,
+    /// The part is locked (Edit > Lock).
+    Locked,
+    /// No size at all, or less.
+    TooSmall,
+    /// The far half would pass through the near half: the part has shapes (a tenon, a notch)
+    /// too close to the start to shrink it this far by stretching.
+    TooShort,
+    /// Moving the far half would bend or collapse a face.
+    WouldBreak,
+}
+
+impl crate::Document {
+    /// Set one of a part's sizes (`which`: 0 length, 1 width, 2 thickness, as
+    /// [`crate::Document::part_size`] lists them) to `size`, as one undo step.
+    ///
+    /// The part keeps its start side -- the low end of its own axis, where a board was begun --
+    /// and everything in its far half moves, as Push/Pull on the far face would: a board's end
+    /// moves out, and a tenon or notch at that end goes with it, whole. Anything spanning the
+    /// middle (a long groove) stretches. A component changes every copy, as editing it would.
+    ///
+    /// The grain is pinned to the axis it runs along now, so making a board wider than it is long
+    /// doesn't quietly turn its length into its width.
+    pub fn set_part_size(&mut self, id: crate::InstanceId, which: usize, size: f64) -> Result<(), ResizeError> {
+        if which > 2 {
+            return Err(ResizeError::TooSmall);
+        }
+        let (Some(extents), Some(info)) = (self.part_extents(id), self.part_info(id)) else {
+            return Err(ResizeError::NotAPart);
+        };
+        self.resize_part(id, &[(axes(extents, &info)[which], size)])
+    }
+
+    /// Cut a part from other stock: the thickness of a sheet or a board, the thickness and width
+    /// of a lumber section (a 2x4 made a 2x6). The length stays, the start side stays, and it is
+    /// one undo step.
+    pub fn set_part_stock(&mut self, id: crate::InstanceId, stock: crate::board::Stock) -> Result<(), ResizeError> {
+        let (Some(extents), Some(info)) = (self.part_extents(id), self.part_info(id)) else {
+            return Err(ResizeError::NotAPart);
+        };
+        let [_, width, thickness] = axes(extents, &info);
+        match stock {
+            crate::board::Stock::Thickness(t) => self.resize_part(id, &[(thickness, t)]),
+            crate::board::Stock::Section { thickness: t, width: w } => self.resize_part(id, &[(thickness, t), (width, w)]),
+        }
+    }
+
+    /// Set each `(axis, size)` of a part's own axes, as one undo step (see [`Self::set_part_size`]).
+    fn resize_part(&mut self, id: crate::InstanceId, sizes: &[(usize, f64)]) -> Result<(), ResizeError> {
+        let (Some(instance), Some(extents), Some(mut info)) = (self.container().instance(id).copied(), self.part_extents(id), self.part_info(id)) else {
+            return Err(ResizeError::NotAPart);
+        };
+        if instance.locked {
+            return Err(ResizeError::Locked);
+        }
+        if sizes.iter().any(|&(_, size)| size.is_nan() || size <= crate::EPS) {
+            return Err(ResizeError::TooSmall);
+        }
+        let definition = self.scene().definition(instance.definition).ok_or(ResizeError::NotAPart)?;
+        let mut model = definition.container.model.clone();
+        let mut changed = false;
+        for &(axis, size) in sizes {
+            if (size - extents[axis]).abs() <= crate::EPS {
+                continue;
+            }
+            let (lo, hi) = model.bounds().ok_or(ResizeError::NotAPart)?;
+            // `extents` is stretched by the groups around it; the geometry inside isn't.
+            let scale = extents[axis] / (hi - lo)[axis];
+            let delta = (size - extents[axis]) / scale;
+            let middle = (lo[axis] + hi[axis]) * 0.5;
+            let (far, near): (Vec<_>, Vec<_>) = model.vertices().partition(|(_, p)| p[axis] > middle);
+            let near_end = near.iter().map(|(_, p)| p[axis]).fold(f64::NEG_INFINITY, f64::max);
+            let far_start = far.iter().map(|(_, p)| p[axis]).fold(f64::INFINITY, f64::min);
+            if far_start + delta <= near_end + crate::EPS {
+                return Err(ResizeError::TooShort);
+            }
+            let moved = far.into_iter().map(|(v, _)| v).collect();
+            model.move_vertices(&moved, DVec3::AXES[axis] * delta).map_err(|_| ResizeError::WouldBreak)?;
+            changed = true;
+        }
+        if !changed {
+            return Ok(());
+        }
+        if info.grain.is_none() {
+            info.grain = Some(PartAxis::ALL[axes(extents, &info)[0]]);
+        }
+        self.edit_scene(|scene, _| {
+            if let Some(def) = scene.definition_mut(instance.definition) {
+                def.container.model = model;
+                def.part = info;
+            }
+        });
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -271,6 +371,68 @@ mod tests {
     }
 
     use super::*;
+
+    fn board(length: f64, width: f64, thickness: f64) -> (crate::Document, crate::InstanceId) {
+        let mut doc = crate::Document::default();
+        let board = crate::board::Board { origin: DVec3::new(10.0, 20.0, 0.0), length_dir: DVec3::X, width_dir: DVec3::Y, length, width, thickness };
+        let id = doc.add_board(&board, None).unwrap();
+        (doc, id)
+    }
+
+    fn start_corner(doc: &crate::Document, id: crate::InstanceId) -> DVec3 {
+        let instance = doc.container().instance(id).unwrap();
+        let (lo, _) = doc.scene().definition(instance.definition).unwrap().container.model.bounds().unwrap();
+        instance.transform.transform_point3(lo)
+    }
+
+    #[test]
+    fn a_board_is_resized_from_its_start() {
+        let (mut doc, id) = board(96.0, 3.5, 1.5);
+        let start = start_corner(&doc, id);
+        doc.set_part_size(id, 0, 120.0).unwrap();
+        assert_eq!(doc.part_size(id).unwrap(), [120.0, 3.5, 1.5]);
+        doc.set_part_size(id, 2, 0.75).unwrap();
+        doc.set_part_size(id, 1, 5.5).unwrap();
+        assert_eq!(doc.part_size(id).unwrap(), [120.0, 5.5, 0.75]);
+        assert!(start_corner(&doc, id).distance(start) < 1e-9, "the start corner stays put");
+    }
+
+    #[test]
+    fn a_resize_is_one_undo_step() {
+        let (mut doc, id) = board(30.0, 11.25, 0.75);
+        doc.set_part_size(id, 0, 24.0).unwrap();
+        doc.undo();
+        assert_eq!(doc.part_size(id).unwrap(), [30.0, 11.25, 0.75]);
+    }
+
+    #[test]
+    fn widening_past_the_length_keeps_the_length_along_the_grain() {
+        let (mut doc, id) = board(30.0, 11.25, 0.75);
+        doc.set_part_size(id, 1, 40.0).unwrap();
+        assert_eq!(doc.part_size(id).unwrap(), [30.0, 40.0, 0.75]);
+    }
+
+    #[test]
+    fn a_2x4_cut_from_a_2x6_instead_is_one_undo_step() {
+        use crate::board::Stock;
+        let (mut doc, id) = board(96.0, 3.5, 1.5);
+        doc.set_part_stock(id, Stock::Section { thickness: 1.5, width: 5.5 }).unwrap();
+        assert_eq!(doc.part_size(id).unwrap(), [96.0, 5.5, 1.5]);
+        doc.set_part_stock(id, Stock::Section { thickness: 3.5, width: 3.5 }).unwrap();
+        assert_eq!(doc.part_size(id).unwrap(), [96.0, 3.5, 3.5], "a 4x4");
+        doc.undo();
+        assert_eq!(doc.part_size(id).unwrap(), [96.0, 5.5, 1.5], "both sizes in one step");
+        let (mut doc, shelf) = board(30.0, 11.25, 0.75);
+        doc.set_part_stock(shelf, Stock::Thickness(0.5)).unwrap();
+        assert_eq!(doc.part_size(shelf).unwrap(), [30.0, 11.25, 0.5]);
+    }
+
+    #[test]
+    fn no_size_is_refused() {
+        let (mut doc, id) = board(30.0, 11.25, 0.75);
+        assert_eq!(doc.set_part_size(id, 2, 0.0), Err(ResizeError::TooSmall));
+        assert_eq!(doc.set_part_size(id, 0, f64::NAN), Err(ResizeError::TooSmall));
+    }
 
     #[test]
     fn an_unknown_cut_is_checked_as_flat_sawn() {

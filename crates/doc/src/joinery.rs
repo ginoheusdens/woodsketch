@@ -1429,6 +1429,24 @@ mod tests {
     }
 
     #[test]
+    fn a_tenoned_rail_resized_in_entity_info_keeps_its_tenon_whole() {
+        let mut doc = Document::default();
+        let (stile, rail) = stile_and_rail(&mut doc);
+        let fit = doc.joint_fit(rail, stile).unwrap();
+        doc.mortise_and_tenon(rail, stile, Tenon { length: 1.0, ..fit.tenon }).unwrap();
+        let faces = |doc: &Document| doc.scene().definition(doc.container().instance(rail).unwrap().definition).unwrap().container.model.faces().count();
+        let before = faces(&doc);
+        // The tenon is at the rail's start end, in the stile: the far end moves out by 4".
+        doc.set_part_size(rail, 0, 25.0).unwrap();
+        assert_eq!(doc.part_size(rail).unwrap(), [25.0, 2.5, 1.5]);
+        assert!(closed(&doc, rail), "still a solid");
+        assert_eq!(faces(&doc), before, "nothing cut or added, only moved");
+        assert_eq!(doc.joints_of(stile).len(), 1, "the joint is still listed");
+        // And it can't be shortened past the tenon by stretching.
+        assert_eq!(doc.set_part_size(rail, 0, 0.5), Err(crate::part::ResizeError::TooShort));
+    }
+
+    #[test]
     fn dowels_drill_both_parts() {
         let mut doc = Document::default();
         let (stile, rail) = stile_and_rail(&mut doc);
