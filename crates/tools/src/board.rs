@@ -51,6 +51,9 @@ pub struct BoardTool {
     /// How W has turned over the board being drawn: 0 not at all, 1 across its width, 2 across
     /// its width and thickness, 3 across its thickness. Sheets only turn over their thickness.
     mirror: u8,
+    /// The plane a sheet is drawn in, picked with an arrow key after the first click (square to
+    /// red, green or blue), instead of the surface clicked.
+    plane: Option<Axis>,
 }
 
 #[derive(Clone, Copy)]
@@ -58,6 +61,8 @@ struct Start {
     point: DVec3,
     /// The surface it starts on: lumber lies flat on it, sheets rise from it.
     normal: DVec3,
+    /// The surface clicked, kept so an arrow pressed twice puts the plane back on it.
+    surface: DVec3,
 }
 
 struct Last {
@@ -81,7 +86,26 @@ impl BoardTool {
         self.shift_lock = None;
     }
 
+    /// An arrow key. Lumber locks its length to that axis. A sheet already started is drawn in
+    /// the plane square to it instead (Right: square to red, Left: green, Up: flat), as
+    /// SketchUp's Rectangle picks its plane; the same arrow again goes back to the surface
+    /// clicked.
     pub fn lock_axis(&mut self, axis: Axis) {
+        if !self.is_lumber()
+            && let Some(start) = self.start.as_mut()
+        {
+            if self.plane == Some(axis) {
+                self.plane = None;
+                start.normal = start.surface;
+            } else {
+                // The side facing the way the surface did, so the board still rises off it.
+                let normal = axis.dir().normalize();
+                self.plane = Some(axis);
+                start.normal = if normal.dot(start.surface) < 0.0 { -normal } else { normal };
+            }
+            self.end = None;
+            return;
+        }
         let direction = Direction::axis(axis);
         self.lock = if self.lock == Some(direction) { None } else { Some(direction) };
     }
@@ -173,7 +197,9 @@ impl BoardTool {
                 let Some(hover) = self.hover else { return Ok(()) };
                 self.last = None;
                 self.mirror = 0;
-                self.start = Some(Start { point: hover.point, normal: hover.normal.normalize() });
+                let normal = hover.normal.normalize();
+                self.plane = None;
+                self.start = Some(Start { point: hover.point, normal, surface: normal });
                 Ok(())
             }
             Some(start) => {
@@ -294,8 +320,18 @@ impl BoardTool {
                 dir * length
             }
             Stock::Thickness(_) => {
-                let values = parse_lengths(typed).map_err(|e| e.to_string())?;
-                let [a, b] = values[..] else { return Err(t!("tool-board-length-width")) };
+                let values = two_lengths(typed).map_err(|e| e.to_string())?;
+                let (a, b) = match values[..] {
+                    [a, b] => (a, b),
+                    // One size alone is the one still shown with a `~`: a snap settled the other
+                    // (`800 mm, ~ 242 mm`, then `240`). Both settled, or neither, it can't tell.
+                    [Some(one)] => match (rough(extents.0), rough(extents.1)) {
+                        (false, true) => (None, Some(one)),
+                        (true, false) => (Some(one), None),
+                        _ => return Err(t!("tool-board-length-width")),
+                    },
+                    _ => return Err(t!("tool-board-length-width")),
+                };
                 // Each keeps the mouse's direction; the longer one is the length either way.
                 let signed = |typed: Option<f64>, current: f64| typed.map_or(current, |t| if current < 0.0 { -t } else { t });
                 let (u, v) = plane_axes(start.normal);
@@ -445,6 +481,24 @@ impl BoardTool {
     }
 }
 
+/// Whether a size is shown rounded (`~ 242 mm`) in the units in use: not yet settled by a snap or
+/// a typed number.
+fn rough(size: f64) -> bool {
+    format_length(size.abs()).starts_with('~')
+}
+
+/// A sheet's typed sizes: `800,240` as anywhere else, and `800 x 240` (or `×`) as the Materials
+/// panel takes a sheet size.
+fn two_lengths(typed: &str) -> Result<Vec<Option<f64>>, woodsketch_doc::units::ParseLengthError> {
+    if !typed.contains([',', ';'])
+        && let Some((a, b)) = typed.split_once(['x', 'X', '×'])
+    {
+        let one = |part: &str| if part.trim().is_empty() { Ok(None) } else { parse_length(part.trim()).map(Some) };
+        return Ok(vec![one(a)?, one(b)?]);
+    }
+    parse_lengths(typed)
+}
+
 #[cfg(test)]
 mod tests {
     use woodsketch_doc::library::LIBRARY;
@@ -527,6 +581,66 @@ mod tests {
         assert!(hi.abs_diff_eq(DVec3::new(11.25, 30.0, 0.75), 1e-9), "{hi}");
         let part = doc.container().instances().next().unwrap().0;
         assert_eq!(doc.part_size(part), Some([30.0, 11.25, 0.75]), "length along the longer side");
+    }
+
+    #[test]
+    fn an_arrow_stands_a_sheet_up_in_another_plane() {
+        let mut doc = Document::default();
+        let mut tool = with(&mut doc, "Baltic Birch Plywood");
+        tool.pick_matching(&mut doc, Stock::Thickness(0.75)).unwrap();
+        let camera = camera();
+        let screen = Screen::new(&camera, SIZE);
+        tool.click(&mut doc, screen, at(screen, 0.0, 0.0)).unwrap();
+        // Square to green: the sheet stands up in the red-blue plane.
+        tool.lock_axis(Axis::Y);
+        tool.end = Some(crate::infer::Target { point: DVec3::new(30.0, 0.0, 20.0), ..Default::default() });
+        tool.enter(&mut doc, "30,20").unwrap();
+        let (lo, hi) = doc.bounds().unwrap();
+        assert!((hi - lo).abs_diff_eq(DVec3::new(30.0, 0.75, 20.0), 1e-9), "{:?}", hi - lo);
+        assert!(lo.z.abs() < 1e-9, "standing on the ground");
+        // The same arrow twice goes back to the ground.
+        tool.click(&mut doc, screen, at(screen, 60.0, 0.0)).unwrap();
+        tool.lock_axis(Axis::X);
+        tool.lock_axis(Axis::X);
+        tool.end = Some(crate::infer::Target { point: DVec3::new(70.0, 10.0, 0.0), ..Default::default() });
+        tool.enter(&mut doc, "10,10").unwrap();
+        let part = doc.container().instances().last().unwrap().0;
+        assert_eq!(doc.part_size(part).unwrap()[2], 0.75);
+        let (_, hi) = doc.bounds().unwrap();
+        assert!(hi.z < 20.0 + 1e-9);
+    }
+
+    #[test]
+    fn a_sheet_takes_its_sizes_with_an_x_too() {
+        let mut doc = Document::default();
+        let mut tool = with(&mut doc, "Baltic Birch Plywood");
+        tool.pick_matching(&mut doc, Stock::Thickness(0.75)).unwrap();
+        let camera = camera();
+        let screen = Screen::new(&camera, SIZE);
+        tool.click(&mut doc, screen, at(screen, 0.0, 0.0)).unwrap();
+        tool.hover(&doc, screen, at(screen, 10.0, 30.0));
+        tool.enter(&mut doc, "11 1/4 x 30").unwrap();
+        let (_, hi) = doc.bounds().unwrap();
+        assert!(hi.abs_diff_eq(DVec3::new(11.25, 30.0, 0.75), 1e-9), "{hi}");
+    }
+
+    #[test]
+    fn one_size_typed_is_the_one_not_yet_settled() {
+        let mut doc = Document::default();
+        let mut tool = with(&mut doc, "Baltic Birch Plywood");
+        tool.pick_matching(&mut doc, Stock::Thickness(0.75)).unwrap();
+        let camera = camera();
+        let screen = Screen::new(&camera, SIZE);
+        tool.click(&mut doc, screen, at(screen, 0.0, 0.0)).unwrap();
+        // 24" along red as if snapped to an edge, the other side still rough.
+        tool.end = Some(crate::infer::Target { point: DVec3::new(24.0, 9.37, 0.0), direction: None, snap: None, from: None });
+        tool.enter(&mut doc, "10").unwrap();
+        let (_, hi) = doc.bounds().unwrap();
+        assert!(hi.abs_diff_eq(DVec3::new(24.0, 10.0, 0.75), 1e-9), "{hi}");
+        // Both rough: it can't tell which, and says to type both.
+        tool.click(&mut doc, screen, at(screen, 40.0, 0.0)).unwrap();
+        tool.end = Some(crate::infer::Target { point: DVec3::new(51.13, 9.37, 0.0), direction: None, snap: None, from: None });
+        assert!(tool.enter(&mut doc, "10").is_err());
     }
 
     #[test]
