@@ -179,7 +179,7 @@ impl Viewport {
                 draw_movement(&painter, rect, &self.camera, size, arrows);
             }
         }
-        editing_badge(&painter, rect, doc);
+        editing_badge(ui, &painter, rect, doc, tools);
         // The tool's mode beside the pointer (the Tape Measure's "+ Guide").
         if let (Some(note), Some(pointer)) = (overlay.cursor_note, ui.input(|i| i.pointer.hover_pos()))
             && rect.contains(pointer)
@@ -463,17 +463,32 @@ fn draw_note(painter: &egui::Painter, screen: &dyn Fn(DVec3) -> Option<egui::Pos
 }
 
 /// While inside a group or component, a label in the viewport's corner says which one, so it's
-/// always clear whether new drawing goes into it.
-fn editing_badge(painter: &egui::Painter, rect: egui::Rect, doc: &Document) {
+/// always clear whether new drawing goes into it, with a ✕ that closes it. The ✕ is registered
+/// after the viewport, so a click on it is the button's and never reaches the drawing.
+fn editing_badge(ui: &mut egui::Ui, painter: &egui::Painter, rect: egui::Rect, doc: &mut Document, tools: &mut Tools) {
     let names = doc.path_names();
-    if names.is_empty() {
-        return;
-    }
-    let text = t!("viewport-editing", "path" => names.join(" › "));
+    let Some(innermost) = names.last().cloned() else { return };
+    let path = names.join(" › ");
+    let text = t!("viewport-editing", "path" => path);
     let galley = painter.layout_no_wrap(text, egui::FontId::proportional(13.0), gray(painter, 30));
-    let badge = egui::Rect::from_min_size(rect.min + egui::vec2(10.0, 10.0), galley.size()).expand2(egui::vec2(8.0, 5.0));
-    painter.rect(badge.translate(egui::vec2(8.0, 5.0)), 4.0, paper(painter, 230), egui::Stroke::new(1.0, gray(painter, 150)), egui::StrokeKind::Outside);
-    painter.galley(rect.min + egui::vec2(18.0, 15.0), galley, gray(painter, 30));
+    let at = rect.min + egui::vec2(18.0, 15.0);
+    let size = galley.size();
+    let close = egui::Rect::from_center_size(egui::pos2(at.x + size.x + 16.0, at.y + size.y * 0.5), egui::vec2(18.0, 18.0));
+    let badge = egui::Rect::from_min_max(at, egui::pos2(close.max.x, at.y + size.y)).expand2(egui::vec2(8.0, 5.0));
+    painter.rect(badge, 4.0, paper(painter, 230), egui::Stroke::new(1.0, gray(painter, 150)), egui::StrokeKind::Outside);
+    painter.galley(at, galley, gray(painter, 30));
+    let name = t!("viewport-editing-close", "name" => innermost.as_str());
+    let response = ui.interact(close, ui.id().with("close_open_group"), egui::Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &name));
+    let response = response.on_hover_text(name);
+    if response.hovered() {
+        painter.rect_filled(close, 3.0, gray(painter, 215));
+    }
+    painter.text(close.center(), egui::Align2::CENTER_CENTER, egui_phosphor::regular::X, egui::FontId::proportional(13.0), gray(painter, 30));
+    if response.clicked() {
+        tools.cancel();
+        doc.exit();
+    }
 }
 
 /// A SketchUp-style inference tooltip below-right of `pos`.

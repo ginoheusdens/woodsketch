@@ -383,6 +383,35 @@ fn new_boards_are_groups_you_open_by_double_clicking() {
     assert!(harness.state().document().path().is_empty());
 }
 
+/// A click in empty space inside an open group's dashed box only deselects; the ✕ on the
+/// Editing badge closes the group.
+#[test]
+fn a_click_inside_an_open_groups_box_deselects_and_the_badge_closes_it() {
+    use egui_kittest::kittest::Queryable;
+    use glam::DVec3;
+    use woodsketch_doc::board::Board;
+    let mut harness = app();
+    let board = {
+        let doc = harness.state_mut().document_mut();
+        let board =
+            doc.add_board(&Board { origin: DVec3::ZERO, length_dir: DVec3::X, width_dir: DVec3::Y, length: 24.0, width: 6.0, thickness: 0.75 }, None).unwrap();
+        doc.enter(board);
+        board
+    };
+    harness.run();
+    assert!(harness.query_by_label("Click outside closes a group").is_none(), "no setting for it");
+    harness.state_mut().document_mut().select_all();
+    harness.run();
+    // Far away from the board: outside the box, so this one closes it.
+    click(&mut harness, pos2(300.0, 700.0));
+    assert!(harness.state().document().path().is_empty(), "outside the box closes it");
+    harness.state_mut().document_mut().enter(board);
+    harness.run();
+    harness.get_by_label("Close Group#1").click();
+    harness.run();
+    assert!(harness.state().document().path().is_empty(), "the badge's close button closes it");
+}
+
 #[test]
 fn g_makes_a_component_from_loose_geometry() {
     let mut harness = app();

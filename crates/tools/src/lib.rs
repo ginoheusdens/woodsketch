@@ -787,6 +787,11 @@ impl Tools {
             self.message = Some(said.unwrap_or_else(|e| e));
             return;
         }
+        if let PointerEvent::Click { pos, count, mods } = event
+            && self.click_out_of_group(doc, Screen::in_context(camera, size, doc.context_transform()), pos, count, mods)
+        {
+            return;
+        }
         if let PointerEvent::Click { pos, .. } | PointerEvent::DragStart { origin: pos } = event {
             self.open_group_to_draw_on(doc, camera, size, pos);
         }
@@ -1069,6 +1074,25 @@ impl Tools {
             self.message = Some(t!("tools-opened-group", "name" => name.as_str()));
         }
         self.opened_to_draw = opened;
+    }
+
+    /// A click on empty space closes the open group, as it does with Select, for the tools a
+    /// click there means nothing to -- Push/Pull, Offset, the Eraser and the Paint Bucket -- so
+    /// the group just drawn in can be left without changing tools. Outside the dashed box, or a
+    /// double-click anywhere. Drawing tools and Move are left alone: their click in empty space
+    /// starts something. Says whether it closed the group.
+    fn click_out_of_group(&mut self, doc: &mut Document, screen: Screen<'_>, cursor: Vec2, count: u8, mods: Modifiers) -> bool {
+        let idle = matches!(self.active, ToolId::PushPull | ToolId::Offset | ToolId::Eraser | ToolId::PaintBucket) && !self.drawing_in_progress();
+        if !idle || doc.path().is_empty() || mods != Modifiers::default() || pick::pick_entity(doc.view().model(), screen, cursor).is_some() {
+            return false;
+        }
+        if !(count >= 2 || outside_open_box(doc, screen, cursor)) {
+            return false;
+        }
+        self.cancel();
+        doc.exit();
+        doc.selection_mut().clear();
+        true
     }
 
     /// Whether a gesture that [`Self::open_group_to_draw_on`] opens a group for is part way
@@ -1611,10 +1635,8 @@ impl Tools {
             let marks = doc.reference_marks(part);
             (overlay.reference_face, overlay.reference_edge, overlay.reference_symbols) = (marks.face, marks.edge, marks.symbols);
         }
-        if let Some((lo, hi)) = doc.editing_box() {
-            // Just outside the geometry, so the box doesn't hide behind the group's own edges.
-            let margin = DVec3::splat(((hi - lo).length() * 0.02).max(0.125));
-            overlay.dashed = box_edges(lo - margin, hi + margin);
+        if let Some((lo, hi)) = dashed_box(doc) {
+            overlay.dashed = box_edges(lo, hi);
         }
         match self.active {
             ToolId::Select => self.select.overlay(&mut overlay),
@@ -1655,6 +1677,39 @@ impl Tools {
 }
 
 /// The 12 edges of the axis-aligned box from `lo` to `hi`.
+/// The dashed box drawn round the open group, in its own coordinates: just outside the
+/// geometry, so it doesn't hide behind the group's own edges. Select asks it too, so a click
+/// inside the box it shows is a click inside the group.
+pub(crate) fn dashed_box(doc: &Document) -> Option<(DVec3, DVec3)> {
+    let (lo, hi) = doc.editing_box()?;
+    let margin = DVec3::splat(((hi - lo).length() * 0.02).max(0.125));
+    Some((lo - margin, hi + margin))
+}
+
+/// Whether `cursor` is outside the dashed box round the open group (or nothing is open): a click
+/// there on empty space is a click out of the group.
+pub(crate) fn outside_open_box(doc: &Document, screen: Screen<'_>, cursor: Vec2) -> bool {
+    dashed_box(doc).is_none_or(|(lo, hi)| !ray_meets_box(&screen.ray(cursor), lo, hi))
+}
+
+/// Whether `ray` passes through the box `lo`..`hi` anywhere in front of the eye.
+fn ray_meets_box(ray: &crate::pick::Ray, lo: DVec3, hi: DVec3) -> bool {
+    let (mut near, mut far) = (0.0_f64, f64::INFINITY);
+    for axis in 0..3 {
+        let (o, d) = (ray.origin[axis], ray.dir[axis]);
+        if d.abs() < 1e-12 {
+            if o < lo[axis] || o > hi[axis] {
+                return false;
+            }
+            continue;
+        }
+        let (a, b) = ((lo[axis] - o) / d, (hi[axis] - o) / d);
+        near = near.max(a.min(b));
+        far = far.min(a.max(b));
+    }
+    near <= far
+}
+
 fn box_edges(lo: DVec3, hi: DVec3) -> Vec<[DVec3; 2]> {
     let corner = |i: usize| DVec3::new(if i & 1 == 0 { lo.x } else { hi.x }, if i & 2 == 0 { lo.y } else { hi.y }, if i & 4 == 0 { lo.z } else { hi.z });
     let pairs = [(0, 1), (2, 3), (4, 5), (6, 7), (0, 2), (1, 3), (4, 6), (5, 7), (0, 4), (1, 5), (2, 6), (3, 7)];
@@ -1916,40 +1971,63 @@ mod tests {
         assert!(doc.path().is_empty());
     }
 
-    /// Esc during a drawing that opened the face's group steps out of it and the draw continues
-    /// outside, on the same corner.
+    /// Push/Pull, idle, closes the group just drawn in with a click outside its box, as Select
+    /// does; a drawing tool's click there starts drawing instead.
     #[test]
-    fn escape_carries_a_drawing_out_of_the_group_it_opened() {
+    fn push_pull_leaves_the_group_with_a_click_outside_its_box() {
         use woodsketch_view::StandardView;
         let mut doc = Document::default();
-        let face = doc.edit(|m| m.add_rectangle(DVec3::ZERO, DVec3::X * 1.5, DVec3::Y * 3.5, DVec3::Z)).unwrap();
-        let group = doc.push_pull(face, 10.0, true).unwrap().unwrap();
-        let mut camera = OrbitCamera { target: glam::Vec3::new(0.75, 1.75, 5.0), distance: 40.0, ..Default::default() };
+        let board = woodsketch_doc::board::Board { origin: DVec3::ZERO, length_dir: DVec3::X, width_dir: DVec3::Y, length: 10.0, width: 10.0, thickness: 0.75 };
+        let group = doc.add_board(&board, None).unwrap();
+        doc.enter(group);
+        let mut camera = OrbitCamera { target: glam::Vec3::new(5.0, 5.0, 0.0), distance: 60.0, ..Default::default() };
         camera.set_view(StandardView::Top);
         let size = Vec2::new(1000.0, 800.0);
-        let at = camera.project(glam::Vec3::new(0.75, 1.75, 10.0), size).unwrap();
-        let mut tools = Tools::default();
-        tools.activate(ToolId::Rectangle);
         let mods = Modifiers::default();
-        tools.pointer(PointerEvent::Click { pos: at, count: 1, mods }, &mut doc, &mut camera, size);
-        assert_eq!(doc.path(), &[group], "the click opens the board's group");
-        assert!(tools.rectangle.is_busy());
-        tools.escape(&mut doc);
-        assert!(tools.rectangle.is_busy(), "Esc leaves the rectangle drawing alone");
-        assert!(doc.path().is_empty(), "Esc steps out of the auto-opened group");
-        assert!(doc.selection().is_empty());
+        let beyond = camera.project(glam::Vec3::new(25.0, 5.0, 0.0), size).unwrap();
+        let mut tools = Tools::default();
+        tools.activate(ToolId::Line);
+        tools.pointer(PointerEvent::Click { pos: beyond, count: 1, mods }, &mut doc, &mut camera, size);
+        assert_eq!(doc.path(), &[group], "the Line tool starts a line there instead");
+        tools.cancel();
+        tools.activate(ToolId::PushPull);
+        tools.pointer(PointerEvent::Click { pos: beyond, count: 1, mods }, &mut doc, &mut camera, size);
+        assert!(doc.path().is_empty(), "Push/Pull closes it");
+    }
 
-        // The second corner lands outside too: the rectangle is loose geometry at the top level.
-        let far = camera.project(glam::Vec3::new(1.25, 2.75, 10.0), size).unwrap();
-        tools.pointer(PointerEvent::Click { pos: far, count: 1, mods }, &mut doc, &mut camera, size);
-        assert!(matches!(doc.model().faces().count(), 1), "one face at the top level");
-        let (lo, hi) = doc.model().bounds().unwrap();
-        assert!(((hi - lo) - DVec3::new(0.5, 1.0, 0.0)).abs_diff_eq(DVec3::ZERO, 0.01), "{}", hi - lo);
-        // A second Esc, still sizing or just after, cancels without leaving anything else.
-        tools.pointer(PointerEvent::Click { pos: at, count: 1, mods }, &mut doc, &mut camera, size);
-        tools.escape(&mut doc);
-        assert!(!tools.rectangle.is_busy(), "Esc cancels once outside");
-        assert_eq!(doc.model().faces().count(), 1, "the first rectangle stays");
+    /// Empty space inside the dashed box round an open group is inside the group: a click there
+    /// deselects and keeps it open. Outside the box closes it.
+    #[test]
+    fn a_click_inside_the_dashed_box_keeps_the_group_open() {
+        use woodsketch_view::StandardView;
+        let mut doc = Document::default();
+        // Two squares 10" apart in one group: the box spans the gap between them.
+        doc.edit(|m| {
+            m.add_rectangle(DVec3::ZERO, DVec3::X, DVec3::Y, DVec3::Z);
+            m.add_rectangle(DVec3::new(10.0, 10.0, 0.0), DVec3::X, DVec3::Y, DVec3::Z);
+        });
+        let all: Vec<_> = doc.model().entities().collect();
+        doc.selection_mut().extend(all);
+        let mut tools = Tools::default();
+        tools.make_group(&mut doc, woodsketch_doc::DefinitionKind::Group);
+        let group = doc.container().instances().next().unwrap().0;
+        doc.enter(group);
+        let mut camera = OrbitCamera { target: glam::Vec3::new(5.5, 5.5, 0.0), distance: 60.0, ..Default::default() };
+        camera.set_view(StandardView::Top);
+        let size = Vec2::new(1000.0, 800.0);
+        let mods = Modifiers::default();
+        let gap = camera.project(glam::Vec3::new(5.0, 5.0, 0.0), size).unwrap();
+        doc.select_all();
+        tools.pointer(PointerEvent::Click { pos: gap, count: 1, mods }, &mut doc, &mut camera, size);
+        assert_eq!(doc.path(), &[group], "inside the box: still open");
+        assert!(doc.selection().is_empty(), "but deselected");
+        // A double-click there closes it; open it again for the next click.
+        tools.pointer(PointerEvent::Click { pos: gap, count: 2, mods }, &mut doc, &mut camera, size);
+        assert!(doc.path().is_empty(), "a double-click inside the box closes it");
+        doc.enter(group);
+        let beyond = camera.project(glam::Vec3::new(20.0, 5.0, 0.0), size).unwrap();
+        tools.pointer(PointerEvent::Click { pos: beyond, count: 1, mods }, &mut doc, &mut camera, size);
+        assert!(doc.path().is_empty(), "outside the box: closed");
     }
 
     #[test]

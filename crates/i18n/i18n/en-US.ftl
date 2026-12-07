@@ -962,7 +962,7 @@ infer-perpendicular = Perpendicular to Edge
 tools-part-gone = That part is gone.
 tools-click-part = Click on the part itself.
 tools-click-part-reference = Click on the part itself to pick its reference face or edge.
-tools-opened-group = Opened { $name } to work on it. Esc or click outside closes it.
+tools-opened-group = Opened { $name } to work on it. Esc or a click outside its box closes it.
 tools-select-to-group = Select something to make a { $noun }.
 tools-noun-group = group
 tools-noun-component = component
@@ -1172,7 +1172,8 @@ tool-board-pick-sheet = Pick a sheet or solid-wood material in the Board panel f
 
 ## The viewport: what is drawn over the drawing, and the right-click menu
 
-viewport-editing = Editing  { $path }    Esc or click outside to close
+viewport-editing = Editing  { $path }    Esc, or click outside the box, to close
+viewport-editing-close = Close { $name }
 viewport-walk-speed = Walking speed: { $speed } a second
 viewport-flying = Flying: nothing holds you up. E and Q go up and down; F walks again.
 viewport-walking = Walking: back on the floor.

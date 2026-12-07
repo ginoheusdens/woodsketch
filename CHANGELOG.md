@@ -18,6 +18,9 @@ What's New shows the lead in the strong colour, GitHub shows it in bold.
 - **Resize a board from Entity Info** - type its length, width or thickness (`30`, `3/4"`,
   `760mm`) and it changes from the end it was started at, and the Stock list cuts it from
   another standard size of its material, a 2x4 made a 2x6 or a 3/4" shelf made 1/2".
+- **A click inside an open group's dashed box only deselects** - a click outside the box, or a
+  double-click anywhere, closes the group, with Select or with Push/Pull, Offset, the Eraser or
+  the Paint Bucket; so do Esc and the new close button on the Editing badge.
 - **Type just the size a sheet still needs** - when a snap has settled one side of a board
   being drawn, typing one number sets the other (`240`, not `800,240`); `800 x 240` works too.
 - **Arrow keys pick the plane a sheet is drawn in** - after the first corner, Right stands it
