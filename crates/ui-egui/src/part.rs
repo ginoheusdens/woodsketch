@@ -103,7 +103,7 @@ fn size_field(ui: &mut egui::Ui, doc: &mut Document, instance: InstanceId, which
     // What is being typed is kept only while the field has the keyboard, so an undo or a resize
     // made elsewhere shows at once.
     let mut text = ui.data(|d| d.get_temp::<String>(id)).unwrap_or_else(|| format_length(size));
-    let response = ui.add(egui::TextEdit::singleline(&mut text).desired_width(ui.spacing().combo_width));
+    let (response, _) = crate::chrome::value_field(ui, &mut text, ui.spacing().combo_width);
     if response.has_focus() {
         ui.data_mut(|d| d.insert_temp(id, text));
         return None;

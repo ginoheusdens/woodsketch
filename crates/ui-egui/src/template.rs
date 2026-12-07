@@ -283,20 +283,32 @@ fn length_field(ui: &mut egui::Ui, key: (&str, &str), label: &str, value: &mut f
     let mut picked = None;
     let response = ui
         .horizontal(|ui| {
-            let response = ui.add(egui::TextEdit::singleline(&mut text).desired_width(80.0));
+            let (response, _) = crate::chrome::value_field(ui, &mut text, 80.0);
             if !offered.is_empty() {
-                egui::ComboBox::from_id_salt(("template_offered", key))
-                    .selected_text("")
-                    .width(24.0)
-                    .show_ui(ui, |ui| {
-                        for &size in offered {
-                            if ui.selectable_label((size - *value).abs() < 1e-9, format_length(size)).clicked() {
-                                picked = Some(size);
-                            }
+                // A drop-down for the mouse only: clickable but never given the keyboard, so Tab
+                // and Enter go on from the field to the next size rather than stopping at it.
+                let height = ui.spacing().interact_size.y;
+                let (rect, button) = ui.allocate_exact_size(egui::vec2(24.0, height), egui::Sense::CLICK);
+                let hint = t!("template-stock-pick-hint");
+                button.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::ComboBox, true, &hint));
+                let look = ui.style().interact(&button);
+                ui.painter().rect(rect, look.corner_radius, look.weak_bg_fill, look.bg_stroke, egui::StrokeKind::Inside);
+                ui.painter().text(
+                    rect.center(),
+                    egui::Align2::CENTER_CENTER,
+                    egui_phosphor::regular::CARET_DOWN,
+                    egui::FontId::proportional(12.0),
+                    look.text_color(),
+                );
+                let button = button.on_hover_text(hint.clone());
+                egui::Popup::menu(&button).show(|ui| {
+                    for &size in offered {
+                        if ui.selectable_label((size - *value).abs() < 1e-9, format_length(size)).clicked() {
+                            picked = Some(size);
+                            ui.close();
                         }
-                    })
-                    .response
-                    .on_hover_text(t!("template-stock-pick-hint"));
+                    }
+                });
             }
             response
         })
