@@ -114,6 +114,29 @@ pub struct Words<'a> {
     pub nothing: &'a dyn Fn(&str) -> String,
 }
 
+/// A one-line field for a size or a number that selects everything in it as it gets the
+/// keyboard -- by Tab or a click -- so typing replaces the value instead of adding to it, as in
+/// the Measurements box and egui's own drag values. Enter does what Tab does: it moves on to the
+/// next field, which is how a column of sizes is filled in. `entered` says Enter moved it on.
+pub(crate) fn value_field(ui: &mut egui::Ui, text: &mut String, width: f32) -> (egui::Response, bool) {
+    // egui moves the keyboard on as the focused widget registers, so Enter has to be turned
+    // into "next" before this field is laid out, which needs its id up front.
+    let id = ui.next_auto_id();
+    let entered = ui.memory(|m| m.has_focus(id)) && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
+    if entered {
+        ui.memory_mut(|m| m.move_focus(egui::FocusDirection::Next));
+    }
+    // Without a return key a one-line field keeps the keyboard on Enter; moving it on is ours.
+    let output = egui::TextEdit::singleline(text).id(id).desired_width(width).return_key(None).show(ui);
+    let response = output.response.response;
+    if response.gained_focus() {
+        let mut state = output.state;
+        state.cursor.set_char_range(Some(egui::text::CCursorRange::two(egui::text::CCursor::default(), egui::text::CCursor::new(text.chars().count()))));
+        state.store(ui.ctx(), response.id);
+    }
+    (response, entered)
+}
+
 /// A drop-down narrowed by typing. Past [`FEW`] choices, scrolling to find the one you want is
 /// the slow way round (reported from the app for tags, and the materials list has the same
 /// problem), so the list opens with a filter box at the top that already holds the keyboard:

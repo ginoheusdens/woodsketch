@@ -2713,6 +2713,67 @@ fn a_template_can_be_added_in_millimeters() {
     assert!(!disabled, "the cabinet can be added");
 }
 
+/// Tab or Enter moves on to a template's next size and selects it, so typing replaces it.
+#[test]
+fn template_sizes_take_tab_or_enter_to_the_next_one() {
+    use egui_kittest::kittest::Queryable;
+    let mut harness = app();
+    harness.get_by_label("Templates").click();
+    harness.run();
+    harness.get_by_label("Drawer").click();
+    harness.run();
+    let width = harness.get_all_by_role(egui::accesskit::Role::TextInput).find(|n| n.value().as_deref() == Some("16\"")).expect("the drawer's width");
+    width.click();
+    harness.run();
+    type_text(&mut harness, "20");
+    harness.key_press(Key::Tab);
+    harness.run();
+    type_text(&mut harness, "6");
+    harness.key_press(Key::Enter);
+    harness.run();
+    type_text(&mut harness, "12");
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert!(harness.state().document().container().instances().next().is_none(), "Enter moves on rather than adding");
+    let values: Vec<String> = harness.get_all_by_role(egui::accesskit::Role::TextInput).filter_map(|n| n.value()).collect();
+    assert!(values.starts_with(&["20\"".into(), "6\"".into(), "12\"".into()]), "each typed over what was there: {values:?}");
+    harness.get_by_label("Add the drawer").click();
+    harness.run();
+    let doc = harness.state().document();
+    let (lo, hi) = doc.bounds().expect("added");
+    assert!((hi.x - lo.x - 20.0).abs() < 1e-9 && (hi.z - lo.z - 6.0).abs() < 1e-9 && (hi.y - lo.y - 12.0).abs() < 1e-9, "{:?}", hi - lo);
+}
+
+/// Enter goes on past the Stock field's drop-down to the next field, as it does everywhere else:
+/// a cabinet's Shelves, which takes what is typed.
+#[test]
+fn enter_goes_on_past_the_stock_drop_down() {
+    use egui_kittest::kittest::Queryable;
+    let mut harness = app();
+    harness.get_by_label("Templates").click();
+    harness.run();
+    let y = harness.get_by_label("Stock").rect().center().y;
+    harness.get_all_by_role(egui::accesskit::Role::TextInput).find(|n| (n.rect().center().y - y).abs() < 4.0).unwrap().click();
+    harness.run();
+    harness.key_press(Key::Enter);
+    harness.run();
+    type_text(&mut harness, "3");
+    harness.key_press(Key::Enter);
+    harness.run();
+    harness.get_by_label("Add the cabinet").click();
+    harness.run();
+    let doc = harness.state().document();
+    // The top and bottom are the shelves' size, so they share the shelves' row.
+    let row = woodsketch_doc::cutlist::cut_list(doc.scene())
+        .materials
+        .iter()
+        .flat_map(|m| &m.parts)
+        .filter(|p| p.names.iter().any(|n| n == "Shelf"))
+        .map(|p| p.count)
+        .sum::<usize>();
+    assert_eq!(row, 3 + 2, "Enter from Stock went on to Shelves, and 3 took");
+}
+
 /// The Stock field of a template offers the wood's own thicknesses, as the Board panel does.
 #[test]
 fn a_templates_stock_is_picked_from_the_woods_thicknesses() {
