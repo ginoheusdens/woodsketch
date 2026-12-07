@@ -298,6 +298,15 @@ impl MoveTool {
         let view = doc.view();
         let model = view.model();
         overlay.snap = self.snap;
+        // Beside the pointer, where the eyes are, rather than only in the status bar: whether
+        // this puts the original somewhere else or leaves it and puts a copy down.
+        overlay.cursor_note = Some(if self.is_pasting() {
+            t!("tool-move-note-paste")
+        } else if self.copy {
+            t!("tool-move-note-copy")
+        } else {
+            t!("tool-move-note-move")
+        });
         let Some(op) = &self.op else {
             if let Some(entity) = self.hover {
                 highlight_entity(view, entity, overlay);
@@ -563,6 +572,22 @@ mod tests {
     /// eight and a half, or a vector one part short. Reading it as the number would turn an
     /// English user's mistyped `1,2` into a silent 1.2" move, which is worse than being told.
     /// The semicolon is the way to say which is meant, and it is unambiguous: `38,5;0;0`.
+    #[test]
+    fn the_pointer_says_whether_it_moves_or_copies() {
+        let doc = Document::default();
+        let mut tool = MoveTool::default();
+        let note = |tool: &MoveTool| {
+            let mut overlay = Overlay::default();
+            tool.overlay(&doc, &mut overlay);
+            overlay.cursor_note
+        };
+        assert_eq!(note(&tool).as_deref(), Some("Move"));
+        tool.toggle_copy();
+        assert_eq!(note(&tool).as_deref(), Some("+ Copy"));
+        tool.toggle_copy();
+        assert_eq!(note(&tool).as_deref(), Some("Move"));
+    }
+
     #[test]
     fn a_lone_comma_number_is_not_a_move() {
         let along = DVec3::X;

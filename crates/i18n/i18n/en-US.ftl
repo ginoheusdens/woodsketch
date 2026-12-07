@@ -1115,6 +1115,9 @@ tool-note-place-first = Place a note (click a point, then where the words go), t
 # Move. The copying ones are whole sentences rather than a sentence with "(copying)" dropped
 # into it, because where that note belongs is a question about the language.
 tool-move-base = Pick a base point to move (or type [x,y,z]). Tap Ctrl to copy; type 3x or /3 after a copy for an array.
+tool-move-note-move = Move
+tool-move-note-copy = + Copy
+tool-move-note-paste = Paste
 tool-move-base-copying = Pick a base point to move (copying) (or type [x,y,z]). Tap Ctrl to copy; type 3x or /3 after a copy for an array.
 tool-move-destination = Pick the destination, or enter a distance. Arrow keys lock an axis; tap Ctrl to copy.
 tool-move-destination-copying = Pick the destination, or enter a distance (copying). Arrow keys lock an axis; tap Ctrl to copy.
