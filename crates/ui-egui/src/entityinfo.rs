@@ -57,8 +57,8 @@ fn one_part(ui: &mut egui::Ui, doc: &mut Document, tools: &mut Tools, instance: 
     heading(ui, t!("entity-group-part"));
     let width = controls_line_up(ui, LABELS);
     egui::Grid::new(("entity_part", instance)).max_col_width(width).num_columns(2).spacing([8.0, 4.0]).show(ui, |ui| {
-        part::size_row(ui, &facts);
-        part::stock_row(ui, &facts);
+        part::size_rows(ui, doc, instance, &facts);
+        part::stock_row(ui, doc, instance, &facts);
         stock_trouble_row(ui, &facts);
         part::grain_row(ui, doc, instance, &facts);
         if facts.sawn() {
