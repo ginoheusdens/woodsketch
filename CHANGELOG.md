@@ -27,6 +27,8 @@ What's New shows the lead in the strong colour, GitHub shows it in bold.
   square to red, Left square to green and Up lays it flat; the same arrow again goes back.
 - **Move says beside the pointer whether it moves or copies** - "Move", "+ Copy" or "Paste"
   follows the cursor, so a tap of Ctrl shows where you are looking rather than in the status bar.
+- **A template's stock comes from its wood's thicknesses** - a drop-down beside the Stock field
+  in the Templates panel lists the sizes the chosen wood comes in; typing your own still works.
 
 ## 0.2.15
 
