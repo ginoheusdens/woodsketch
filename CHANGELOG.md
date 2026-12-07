@@ -38,6 +38,8 @@ What's New shows the lead in the strong colour, GitHub shows it in bold.
   you pick, a number to each joint or one every so far apart; biscuits take the count too.
 - **A cabinet's back can sit between the sides, in a rabbet or in a groove** - set its thickness
   and how far in from the back it stands; the top, bottom and shelves stop in front of it.
+- **Tab or Enter moves on to the next size, selected** - a size field selects what is in it as it
+  gets the keyboard, so typing replaces it, in the Templates panel and in Entity Info.
 
 ## 0.2.21
 - **A build sheet says which way round it is drawn** - two sides drawn as their own parts share one page, and it now says which readings reverse for the other, so an assembly step about it no longer looks like it disagrees
