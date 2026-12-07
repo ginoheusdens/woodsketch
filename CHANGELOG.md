@@ -38,7 +38,7 @@ What's New shows the lead in the strong colour, GitHub shows it in bold.
 - **Drawers stack without shelves, each opening its own height** - each opening of a cabinet is
   a height or Auto, and each division between two openings a shelf or nothing.
 - **A cabinet's back can sit between the sides, in a rabbet or in a groove** - set its thickness
-  and how far in from the back it stands; the top, bottom and shelves stop in front of it.
+  and how far in from the back it stands; a butted back sits between the top and bottom too.
 - **Tab or Enter moves on to the next size, selected** - a size field selects what is in it as it
   gets the keyboard, so typing replaces it, in the Templates panel and in Entity Info.
 - **A new template can go down on the origin** - click with it snapped to the origin, or press
