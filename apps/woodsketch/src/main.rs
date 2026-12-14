@@ -87,6 +87,20 @@ fn draw(open: Option<&Path>, dir: Option<&Path>) -> eframe::Result {
 }
 
 /// Open the window and run until it closes, drawing with `backend` where one was chosen.
+/// The window's icon. A debug build -- one somebody built themselves to work on the app -- wears
+/// it in blue instead of brown, so it can't be mistaken for the installed release beside it in
+/// the Dock or the taskbar. Swapping red and blue is the whole recolouring: the browns of the
+/// wood turn into steel blues and the light face stays light.
+fn icon() -> egui::IconData {
+    let mut icon = eframe::icon_data::from_png_bytes(include_bytes!("../../../assets/icon/woodsketch-256.png")).unwrap_or_default();
+    if cfg!(debug_assertions) {
+        for pixel in icon.rgba.as_chunks_mut::<4>().0 {
+            pixel.swap(0, 2);
+        }
+    }
+    icon
+}
+
 fn run(backend: Option<&str>, after: Option<&str>, open: Option<&Path>, dir: Option<&Path>, strikes: &[(String, u32)]) -> eframe::Result {
     let mut options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
@@ -105,7 +119,7 @@ fn run(backend: Option<&str>, after: Option<&str>, open: Option<&Path>, dir: Opt
             // only when somebody asks it to.
             .with_inner_size(woodsketch_ui_egui::window::opening_size(dir))
             .with_min_inner_size([640.0, 400.0])
-            .with_icon(std::sync::Arc::new(eframe::icon_data::from_png_bytes(include_bytes!("../../../assets/icon/woodsketch-256.png")).unwrap_or_default())),
+            .with_icon(std::sync::Arc::new(icon())),
         renderer: eframe::Renderer::Wgpu,
         // Settings (recent files) are kept between runs. The window is not eframe's to
         // remember: restoring one means putting it back where it was, which shows it early
