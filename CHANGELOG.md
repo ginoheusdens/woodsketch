@@ -32,6 +32,8 @@ What's New shows the lead in the strong colour, GitHub shows it in bold.
   follows the cursor, so a tap of Ctrl shows where you are looking rather than in the status bar.
 - **A template's stock comes from its wood's thicknesses** - a drop-down beside the Stock field
   in the Templates panel lists the sizes the chosen wood comes in; typing your own still works.
+- **A size shown rounded keeps its exact value** - a field left at `~ 19.1 mm` in the Templates
+  or Joinery panel stays 3/4", so the part stays on its stock instead of becoming 19.1 mm.
 
 ## 0.2.15
 
