@@ -113,6 +113,14 @@ pub fn parse_count(input: &str) -> Result<f64, ParseLengthError> {
     parse_number(input.trim()).ok_or_else(|| ParseLengthError(input.trim().to_owned()))
 }
 
+/// Read back a field that was filled with [`format_length`]`(shown)`: left as it was shown, it is
+/// `shown` exactly, else it is parsed. [`parse_length`] reads a size shown rounded (`~ 19.1 mm`
+/// for 3/4") as the rounded size, and 19.1 mm would quietly move a part off the stock it stands
+/// for, so a field the app filled itself has to know what it showed.
+pub fn parse_shown(text: &str, shown: f64) -> Result<f64, ParseLengthError> {
+    if text.trim() == format_length(shown) { Ok(shown) } else { parse_length(text) }
+}
+
 /// Parse a comma- or semicolon-separated list, like `1.5",3.5"`. Empty entries are `None`,
 /// meaning "keep the current value" (`,3.5` changes only the second dimension).
 ///
@@ -223,6 +231,17 @@ fn parse_number(s: &str) -> Option<f64> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_rounded_size_reads_back_as_what_it_was() {
+        set_units(Units::Millimeters);
+        let shown = format_length(0.75);
+        assert_eq!(shown, "~ 19.1 mm");
+        assert_eq!(parse_length(&shown).map(|v| (v * 254.0).round()), Ok(191.0), "read on its own, the rounded size");
+        assert_eq!(parse_shown(&shown, 0.75), Ok(0.75), "left as shown: exactly 3/4\"");
+        assert_eq!(parse_shown(" 19.1 mm", 0.75).map(|v| (v * 254.0).round()), Ok(191.0), "retyped: what was typed");
+        set_units(Units::Inches);
+    }
+
     use super::*;
 
     fn parse(s: &str) -> f64 {

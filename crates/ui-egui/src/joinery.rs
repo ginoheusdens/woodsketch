@@ -6,7 +6,7 @@ use eframe::egui;
 use woodsketch_doc::joinery::{
     BISCUITS, DOVETAIL_HALF_PIN, DOVETAIL_PIN, Dovetails, Dowels, Fit, JointKind, LOOSE_TENONS, Slots, Spline, Tenon, pocket_screw_for, say_depth,
 };
-use woodsketch_doc::units::{format_length, parse_count, parse_length};
+use woodsketch_doc::units::{format_length, parse_count, parse_shown};
 use woodsketch_doc::{Document, Entity, InstanceId};
 use woodsketch_i18n::t;
 
@@ -495,7 +495,7 @@ fn fields<const N: usize>(ui: &mut egui::Ui, key: (&str, InstanceId, InstanceId)
         if text.is_empty() && matches!(salt, "Face" | "End") {
             return Some(0.0);
         }
-        let read = if is_count(salt) { parse_count(text) } else { parse_length(text) };
+        let read = if is_count(salt) { parse_count(text) } else { parse_shown(text, specs[i].2) };
         read.ok().filter(|v| *v > 0.0 || (salt == "Fit" && *v == 0.0))
     });
     ui.data_mut(|d| d.insert_temp(id, texts));
